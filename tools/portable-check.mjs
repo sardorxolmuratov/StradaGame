@@ -21,7 +21,7 @@ while((match=scan.exec(html))){
   ordered.add(name)
   const start=match.index+tag.length,end=html.indexOf('</script>',start)
   assert(end>start&&((end-start)%4===0),'base64 length '+name)
-  assert.equal(!!zipped,/\.(bin|car|js)$/.test(name))
+  assert.equal(!!zipped,/\.(bin|car|js|glb)$/.test(name))
   const node={
     textContent:html.slice(start,end),
     dataset:{file:name,type:mime},

@@ -48,5 +48,5 @@ export function binary(path){
     const content=globalThis.document?.getElementById?.('strada-packs')?.textContent
     pooled=content?packedModels(JSON.parse(content),url=>fetch(url)):null
   }
-  return pooled?pooled(path):fetch(asset(path))
+  return pooled?pooled(path):fetch(asset(path),import.meta.env?.DEV?{cache:'no-store'}:undefined)
 }

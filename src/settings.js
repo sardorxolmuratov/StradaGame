@@ -9,11 +9,11 @@ export const touchLabels={
 }
 export const groups=[
   ['Video',[
-    ['quality','Graphics','Higher detail draws more distant trees, rocks and road furniture.'],
-    ['dynamic','Adaptive resolution','Adjust resolution while driving to keep the picture moving smoothly.'],
+    ['quality','Graphics','Low to Ultra sets resolution, shadows, reflections and viewing distance. Auto adjusts resolution as you drive.'],
+    ['dynamic','Adaptive resolution','Allow resolution to drop while driving for smoother motion. Off keeps the selected resolution.'],
     ['frameLimit','Frame limit','Display follows your screen’s refresh rate.'],
     ['motion','Motion blur','Soften the road and scenery at speed.'],
-    ['fps','Show FPS','Display the average frame rate in the corner.'],
+    ['fps','Show FPS','Display frame rate and actual rendering resolution while driving.'],
     ['fullscreen','Fullscreen','Use the entire screen when supported by the browser.']
   ]],
   ['Driving',[
@@ -70,6 +70,7 @@ export function preferenceRows(app,labels,group){
       return '<label class="row soundLevel" data-action="'+action+'"><span>'+title+'</span><input aria-label="'+title+'" type="range" min="0" max="100" step="1" value="'+percent+'" style="--volume:'+percent+'%"><output>'+percent+'%</output></label>'
     }else if(key in labels||key==='imperial'||key==='leftPedals'){
       const value=key==='imperial'?p.imperial?'mph':'km/h':key==='leftPedals'?p.leftPedals?'Left':'Right':labels[key][p[key]]
+      if(key==='quality'&&p[key]===labels[key].length-1)extra=' data-max="true"'
       control='<span class="end options">'+icon('minus',18)+'<b>'+value+'</b>'+icon('plus',18)+'</span>'
     }else{
       const on=key==='muted'?!p.muted:key==='fullscreen'?!!document.fullscreenElement:!!p[key]

@@ -1,10 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {profiles,qualityNames,pixelBudget,screenScale} from '../src/fidelity.js'
+import {profiles,qualityNames,pixelBudget,screenScale,reflectionSchedule} from '../src/fidelity.js'
 import {Landscape} from '../src/landscape.js'
 import {CHUNK,LENGTH,terrainHeight} from '../src/route.js'
 import {cuts} from '../src/verge-ground.js'
 import {SunCache} from '../src/sun-cache.js'
+
+test('Fixed presets alternate reflections at speed and refresh on turns and cuts',()=>{
+  assert.equal(reflectionSchedule(1,true,false,false,1.9,0,1.9,1,1),2)
+  assert.equal(reflectionSchedule(2,true,false,false,3.8,0,1.9,2,1),1)
+  assert.equal(reflectionSchedule(3,true,false,false,1,.1,3.9,1,2),3)
+  assert.equal(reflectionSchedule(4,false,false,false,0,0,1,1,1),3)
+})
 
 test('Manual quality advances optical and geometric distance independently of the automatic pixel budget',()=>{
   assert.deepEqual(qualityNames,['Auto','Low','Medium','High','X-High','Ultra'])

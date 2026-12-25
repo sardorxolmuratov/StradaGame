@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {profiles,pixelBudget,screenScale} from '../src/fidelity.js'
+import {profiles,pixelBudget,screenScale,renderPixelCap} from '../src/fidelity.js'
 import {resolutionPlan,nextScale,WorkTimer} from '../src/driving-resolution.js'
 import {reflectionBand} from '../src/reflection-band.js'
 import {Matrix4} from 'three'
@@ -26,17 +26,28 @@ test('Adaptive never changes the chosen landscape or photo detail',()=>{
     }
   }
 })
+test('Ultra protects native detail in motion, even with adaptive resolution enabled',()=>{
+  for(const [w,h,d] of [[1280,720,1],[1920,1080,1],[1920,1080,2],[3840,2160,1]]){
+    const area=w*h*d*d
+    const width=(q,scale)=>Math.round(w*screenScale(w,h,d,scale,renderPixelCap(q,false,area)))
+    const low=profiles[1],ultra=profiles.at(-1),plan=resolutionPlan(ultra,w,h,d)
+    assert(width(ultra,plan.floor)>=w*d)
+    assert(width(ultra,plan.floor)>width(low,low.scale))
+    if(w===1280)assert.equal(width(ultra,ultra.scale),1920)
+  }
+})
 test('Adaptive measures actual cost and avoids softening during CPU-limited play',()=>{
   const plan=resolutionPlan(profiles[5],1920,1200,1)
   const late={seconds:1,lag:18,steady:35,fast:15},ok={seconds:1,lag:0,steady:60,fast:60}
-  assert.equal(nextScale(.78,plan,late,60,8),.78)
-  assert.equal(nextScale(.78,plan,ok,60,13),.78)
-  assert(nextScale(.78,plan,ok,60,9)>.78)
-  assert(nextScale(.78,plan,late,30,18)>=.78)
-  assert(nextScale(.78,plan,late,60,18)<.78)
+  const current=(plan.floor+plan.maxScale)/2
+  assert.equal(nextScale(current,plan,late,60,8),current)
+  assert.equal(nextScale(current,plan,ok,60,13),current)
+  assert(nextScale(current,plan,ok,60,9)>current)
+  assert(nextScale(current,plan,late,30,18)>=current)
+  assert(nextScale(current,plan,late,60,18)<current)
   assert.equal(nextScale(plan.floor,plan,late,60,42),plan.floor)
-  assert(nextScale(.78,plan,late,60,0)<.78)
-  assert(nextScale(.78,plan,ok,60,0)>.78)
+  assert(nextScale(current,plan,late,60,0)<current)
+  assert(nextScale(current,plan,ok,60,0)>current)
 })
 test('Disjoint, delayed or unavailable hardware queries cannot block the frame',()=>{
   const no=new WorkTimer({getExtension:()=>null})

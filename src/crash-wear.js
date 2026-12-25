@@ -10,7 +10,8 @@ function outlet(entry,slot,f,strength,life,time){
   if(strength<.045)return
   const side=Math.sign(f.px)||1
   const car=entry.panel.car
-  const local=(car.data.variant??car.data.id)>=3
+  const v=car.data.variant??car.data.id
+  const local=v>=3&&v<6
   const rear=slot==='oil'&&!local
   const previous=entry[slot]
   if(previous&&previous.strength>strength&&time-previous.start<previous.life)return

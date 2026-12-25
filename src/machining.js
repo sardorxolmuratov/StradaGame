@@ -24,7 +24,7 @@ vec3 archLiner(vec3 c,vec3 ambient){
 // Six small mould inserts cast the nominal section and aspect ratio on
 // either side of the wheel. An insert is 14 mm wide, with 2.2 mm strokes.
 float sizeStamp(vec2 p,float aa){
-  bool classic=wheelFinish.w>1.5;
+  bool classic=wheelFinish.w>1.5&&wheelFinish.w<5.5;
   float cell=floor((p.x+.042)/.014);
   float x=p.x+.035-cell*.014-p.y*.117;
   if(cell==3.)return inkBand(x-.37*p.y,0.,.0011,aa);

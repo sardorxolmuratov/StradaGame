@@ -1,20 +1,20 @@
 // Budgets expressed in world space. Only pixel density responds to frame
 // time: the view of a hillside must not change when the GPU gets busy.
-function preset(label,scale,pixels,mirror,probe,air,shadow,density,ahead,back,forest,crown,limbs,stone,verge){
+function preset(label,scale,pixels,mirror,probe,air,shadow,density,ahead,back,forest,crown,limbs,stone,verge,minScale,detail,filter){
   const road=Math.ceil(ahead/80)
   const rear=Math.ceil(back/80)
   const sight=Math.round(ahead*.908)
-  return Object.freeze({label,scale,pixels,mirror,probe,air,shadow,density,ahead,back,forest,crown,limbs,stone,verge,road,rear,sight})
+  return Object.freeze({label,scale,pixels,mirror,probe,air,shadow,density,ahead,back,forest,crown,limbs,stone,verge,road,rear,sight,minScale,detail,filter})
 }
 export const profiles=Object.freeze([
-  //             size   pixel cap  road  cube air   sun   near    road rear wood 3D  forks rock plant
-  preset('Auto',   0,    2100000, 0,     256,0,    0,     .87,    930,467, 734, 57,17.5,174,  1.07),
-  preset('Low',    .74,  1630000, .344,  192,.72,  1280,  .68,    774,467, 568, 43,13.2,127,   .81),
-  preset('Medium', .935, 2350000, .487,  256,.935, 1792,  .935,   935,467, 754, 64,18.3,188,  1.16),
+  //             size   pixel cap  road  cube air   sun   near    road rear wood 3D  forks rock plant min detail AF
+  preset('Auto',   0,    2100000, 0,     256,0,    0,     .87,    930,467, 734, 57,17.5,174,  1.07,.31, .22, 4),
+  preset('Low',    .74,  1630000, .344,  192,.72,  1280,  .68,    774,467, 568, 43,13.2,127,   .81,.46, 0,   2),
+  preset('Medium', .935, 2350000, .487,  256,.935, 1792,  .935,   935,467, 754, 64,18.3,188,  1.16,.62, .22, 4),
   // High preserves the old Ultra resolution and reflection budget.
-  preset('High',   1,    4020000, .64,   320,1,    2304,  1.,    1088,549, 924, 81,23.5,226,  1.37),
-  preset('X-High', 1.067,5120000, .763,  384,1.14, 3072,  1.18,  1250,625,1082,102,31.0,282,  1.58),
-  preset('Ultra',  1.17, 6720000, .875,  512,1.28, 3840,  1.38,  1410,709,1235,126,37.5,336,  1.83)
+  preset('High',   1,    4020000, .64,   320,1,    2304,  1.,    1088,549, 924, 81,23.5,226,  1.37,.78, .45, 4),
+  preset('X-High', 1.067,5120000, .763,  384,1.14, 3072,  1.18,  1250,625,1082,102,31.0,282,  1.58,.9,  .7,  8),
+  preset('Ultra',  1.5,  8400000, .875,  512,1.28, 3840,  1.38,  1410,709,1235,126,37.5,336,  1.83,1,   1,  16)
 ])
 export const qualityNames=profiles.map(q=>q.label)
 export function pixelBudget(index,adaptive,parked,dynamic=index===0){
@@ -31,9 +31,12 @@ export function pixelBudget(index,adaptive,parked,dynamic=index===0){
 }
 
 // Limit the offscreen buffers on high-DPI handsets, independently of photo export.
-export function renderPixelCap(view,handheld){
+export function renderPixelCap(view,handheld,nativePixels=Infinity){
   if(handheld&&view===profiles[0])return 1280000
   if(handheld&&view===profiles[1])return 960000
+  // Supersample small windows up to 1.5x. Above HD keep the cost at
+  // 1.25x per axis, with enough headroom for native UHD presentation.
+  if(view===profiles[5])return Math.min(view.pixels,Math.max(2073600,nativePixels*1.25**2))
   return view.pixels
 }
 
@@ -61,8 +64,13 @@ export function effectPlan(view,scale,adaptive,exportPixels=0){
 // Refresh one face of the body probe on a different frame. A shadow
 // refresh can borrow the spare slot, unless motion forces a refresh.
 export function reflectionSchedule(frame,skip,moving,busy,roadTravel,headingChange,paintTravel,roadAge,paintAge){
-  if(!moving)return (Number(!skip||frame%2===0||roadTravel>1.636||headingChange>.072))|
-    (Number(paintTravel>.38&&(!skip||frame%2===1||paintTravel>1.795))<<1)
+  if(!moving){
+    // At speed the old distance thresholds fired both passes on every
+    // frame. Keep the full maps, but alternate on straight stretches.
+    const road=!skip||roadAge>=2||roadTravel>3.1||headingChange>.052
+    const paint=paintTravel>.38&&(!skip||!road||paintAge>=3||paintTravel>3.77)
+    return Number(road)|(Number(paint)<<1)
+  }
   const road=roadTravel>3.1||headingChange>.052||roadAge>=4||roadAge>=3&&!busy
   const paint=paintTravel>3.77||paintTravel>.62&&(paintAge>=4||paintAge>=2&&!road&&!busy)
   return Number(road)|(Number(paint)<<1)

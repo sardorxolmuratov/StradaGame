@@ -12,7 +12,7 @@ export function prepareCalipers(data){
   let first=position.count,part=3
   while(first){
     const i=first-1,m=f[i*2]
-    if(m!==11 && m!==15 && m!==16 && m!==17)break
+    if(m!==11 && m!==12 && m!==15 && m!==16 && m!==17)break
     const x=p[3*i],z=p[3*i+2]
     const y=p[3*i+1]-(z<0?frontRadius:radius),dz=z-(z<0?front:rear)
     if(Math.abs(Math.abs(x)-offset)>.116 || y*y+dz*dz>.0635)break

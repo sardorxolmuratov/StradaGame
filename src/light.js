@@ -25,7 +25,7 @@ const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),M=()=>new T.Matrix4(),U=value=>({val
 export class LightRig {
   constructor(textures){
     this.u={...textures,timedRun:U(0),sun:U(V()),keyLight:U(V()),bounce:U(V()),mist:U(V()),
-      shadeVP:U(M()), shadeDepth:U(null), shadePixel:U(1/2048), passId:U(0),
+      shadeVP:U(M()), shadeDepth:U(null), shadePixel:U(1/2048), passId:U(0),surfaceDetail:U(.22),
       shadeLastVP:U(M()), shadeLast:U(null), shadeHistory:U(0),
       probe:U(null),mirrorMap:U(null), mirrorVP:U(M()),
       terrainReach:U(new T.Vector2(930,467)),
@@ -89,7 +89,7 @@ uniform mat4 shadeLastVP;
 uniform float shadeHistory;
 uniform sampler2D fields;
 uniform mat4 shadeVP;
-uniform float shadePixel,passId,dusk,clock,rangeShift,under,sight,forest,rainCloud;
+uniform float shadePixel,passId,dusk,clock,rangeShift,under,sight,forest,rainCloud,surfaceDetail;
 float sat(float x){return clamp(x,0.,1.);}
 float sq(float x){return x*x;}
 vec3 safeNorm(vec3 x){return x*inversesqrt(max(1.e-8,dot(x,x)));}

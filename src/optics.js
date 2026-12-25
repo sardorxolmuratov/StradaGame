@@ -23,6 +23,7 @@ const common=/*glsl*/`
   uniform vec2 px,smallPixel,displayPixel;
   uniform vec4 jitter;
   uniform float dusk,elapsed,carry,shutter,aspect,woods,inside,sampleMix,airQuality;
+  uniform float surfaceDetail;
   uniform vec3 lightUV;
   uniform vec4 aperture;
   float noise(vec2 p){return fract(52.982*.999*fract(dot(p,vec2(.06711056,.00583715))));}
@@ -150,7 +151,9 @@ const resolve=/*glsl*/`
     vec3 prevRGB=center+from/max(1.,peak);
     history*=1.-.41*smoothstep(1.31,5.,peak);
     vec3 base=C;
-    if(contrast>.056&&(airQuality>.72||contrast>.125)){
+    // The denser presets already integrate subpixel samples. Reserve
+    // the second edge filter for strong silhouettes on those profiles.
+    if(contrast>.056+.095*surfaceDetail&&(airQuality>.72||contrast>.125)){
       vec3 NW=texture2D(mainColor,uv0+v-h).rgb;
       vec3 NE=texture2D(mainColor,uv0+v+h).rgb;
       vec3 SW=texture2D(mainColor,uv0-v-h).rgb;
@@ -164,7 +167,7 @@ const resolve=/*glsl*/`
       vec3 edge=y<lum(boxMin)||y>lum(boxMax)?a:b;
       float isolated=smoothstep(.22,.6,abs(lum(C-avg)));
       edge=mix(edge,avg,isolated*.14);
-      base=mix(C,edge,smoothstep(.056,.196,contrast)*(.878-.674*history)*(raw.a<.39?.76:1.));
+      base=mix(C,edge,smoothstep(.056,.196,contrast)*(.878-.674*history)*(raw.a<.39?.76:1.)*(1.-.42*surfaceDetail));
     }
     gl_FragColor=vec4(mix(base,prevRGB,history),encodeDepth(z));
   }
@@ -249,7 +252,12 @@ const final=/*glsl*/`
     }else{
       vec3 a=texture2D(accumulated,uv+displayPixel*vec2(1.,0.)).rgb+texture2D(accumulated,uv-displayPixel*vec2(1.,0.)).rgb;
       vec3 b=texture2D(accumulated,uv+displayPixel*vec2(0.,1.)).rgb+texture2D(accumulated,uv-displayPixel*vec2(0.,1.)).rgb;
-      c+=clamp(c-(a+b)*.25,vec3(-.129),vec3(.164))*(.335+.096*carry+.123*(1.-airQuality)+.81*(1.-displayPixel.y/px.y));
+      // Recover fine texture before the browser downsamples. Limit
+      // overshoot at sky edges, lettering and the emissive tail lamps.
+      vec3 fine=c-(a+b)*.25;
+      float gain=.32+.096*carry+.53*surfaceDetail+.81*(1.-displayPixel.y/px.y);
+      gain*=1.-.63*smoothstep(.048,.19,abs(lum(fine)));
+      c+=clamp(fine*gain,vec3(-.065),vec3(.073));
     }
     vec2 off=uv-.5;
     float vig=dot(off,off);
@@ -320,7 +328,7 @@ export class Optics{
       localAir:unit(this.localAir.texture),previousAir:unit(this.previousAir.texture),airPixel:unit(new V2()),
       clipNear:unit(.2),clipFar:unit(6600),viewExtent:unit(new V2()),lightView:unit(new V3()),viewToLight:unit(new M()),
       shadeDepth:u.shadeDepth,shadeLast:u.shadeLast,shadeHistory:u.shadeHistory,viewToPreviousLight:unit(new M()),
-      weatherRain:u.rainCloud,framePhase:unit(0),airQuality:unit(1),viewShift:unit(new V2()),canopySample:u.canopySample??unit(new V2()),
+      weatherRain:u.rainCloud,framePhase:unit(0),airQuality:unit(1),surfaceDetail:u.surfaceDetail??unit(0),viewShift:unit(new V2()),canopySample:u.canopySample??unit(new V2()),
       bright:unit(this.light.texture),veil:unit(this.scatter.texture),dusk:u.dusk,elapsed:u.clock,inside:u.under,
       aperture:unit(new T.Vector4()),sampleMix:unit(0),carry:unit(0),shutter:unit(0),woods:u.forest,aspect:unit(1),lightUV:unit(new V3())}
     this.sun=u.sun.value
@@ -397,7 +405,8 @@ export class Optics{
     const vp=this.projection.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse)
     const inv=this.tmp.copy(vp).invert()
     u.carry.value=continuous?clamp(.798-3.23*Math.max(0,dt-1/60),.46,.798):u.sampleMix.value
-    u.shutter.value=continuous&&motion?clamp(.00542/dt,.037,.97):0
+    const exposure=.00542*(1-.62*u.surfaceDetail.value)
+    u.shutter.value=continuous&&motion?clamp(exposure/dt,.012,.97):0
     // Sky is a direction, not a point attached to the far plane. Drop
     // both view translations and retain only rotation, FOV and TAA phase.
     const ray=this.skyRay.copy(cam.matrixWorld).setPosition(0,0,0).multiply(cam.projectionMatrixInverse)

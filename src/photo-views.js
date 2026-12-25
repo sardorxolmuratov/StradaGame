@@ -5,7 +5,9 @@ import {clamp} from './route.js'
 const wheel=[
   [-.339,1.076,.177,.331,.017,36.8],
   [-.339,1.053,.195,.352,.018,36],
-  [-.342,1.051,.15,.332,.018,34]
+  [-.342,1.051,.15,.332,.018,34],
+  [-.346,.91,.16,.28,.01,42],
+  [-.390,.96,.15,.26,.01,42]
 ]
 const exterior=[
   {azimuth:0,pitch:.286,height:.81,radius:5.7,fov:38},
@@ -22,9 +24,10 @@ export function photoView(index,model,from){
   const optics={aperture:from?.aperture||0,focus:from?.focus||0}
   if(index<interiorFirst)return {...exterior[index],...optics,focus:optics.focus>1?0:optics.focus}
   const seat=index-interiorFirst
-  const [x,y,z,pitch,azimuth,fov]=seat===0?[-.336,1.105,.219,.146,.094,57.4]:
-    seat===1?[.292,1.099,.267,.394,-.602,61]:
-    seat===3?[-.274,1.012,.284,.584,.469,43.5]:wheel[model]||wheel[0]
+  const low=model===3||model===4
+  const [x,y,z,pitch,azimuth,fov]=seat===0?(model===4?[-.390,.978,.120,.11,.08,62]:low?[-.346,.955,.07,.12,.08,60]:[-.336,1.105,.219,.146,.094,57.4]):
+    seat===1?(low?[.32,.995,.22,.34,-.58,62]:[.292,1.099,.267,.394,-.602,61]):
+    seat===3?(low?[-.25,.91,.22,.52,.45,45]:[-.274,1.012,.284,.584,.469,43.5]):wheel[model]||wheel[0]
   if(seat===3&&optics.focus===0)optics.focus=3
   return {...optics,seat:seat+1,x,y,z,pitch,azimuth,fov}
 }

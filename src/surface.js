@@ -115,8 +115,9 @@ void main(){
     gl_FragColor=vec4(aerial(pavement,P),1.);
     return;
   }
-  vec4 rock=texture2D(chip,uv*.359);
-  vec4 grit=texture2D(chip,uv*vec2(.129,.166)+.418);
+  float bias=-.42*surfaceDetail;
+  vec4 rock=texture2D(chip,uv*.359,bias);
+  vec4 grit=texture2D(chip,uv*vec2(.129,.166)+.418,bias);
   vec4 top=texture2D(weather,uv*vec2(.087,.071));
   vec4 shape=texture2D(fields,uv*vec2(.044,.018));
   float fine=(rock.b-.5)*.8+(grit.b-.5)*.58;
@@ -229,7 +230,7 @@ void main(){
   vec2 texels=uvRefl*vec2(textureSize(mirrorMap,0));
   vec2 du=dFdx(texels),dv=dFdy(texels);
   float footprint=.5*log2(max(1.,max(dot(du,du),dot(dv,dv))));
-  float lod=min(3.,footprint)+.29+rough*2.33;
+  float lod=min(3.,footprint)+.29+rough*2.33-.44*surfaceDetail*puddle;
   float distortion=mix(.061,.007,puddle)*(.4+.6*(1.-smoothstep(6.,150.,dist)));
   vec2 ripples=(top.rb-.5)*.0035+(grit.rg-.5)*.0011;
   uvRefl+=(bump*distortion+ripples*puddle)*vec2(.694,1.278);
@@ -296,7 +297,7 @@ void main(){
   vec2 tuv=coord;
   vec2 uv=vec2(abs(tuv.x)+P.y*.32,tuv.y);
   vec2 vert=vec2(tuv.y+P.x*.132,P.y+abs(tuv.x)*.264);
-  vec4 rock=texture2D(schist,uv*.513);
+  vec4 rock=texture2D(schist,uv*.513,-.38*surfaceDetail);
   vec4 stone=mix(texture2D(slate,vert*.158),texture2D(schist,uv*.203),smoothstep(.247,.867,n.y));
   vec4 large=texture2D(fields,uv*.027);
   // Cracks run across the cut, while water drains down its exposed faces.
@@ -490,7 +491,7 @@ void main(){
   if(paint.z<.5){
     // Let the hardware integrate the printed edges over the whole pixel.
     // Negative mip bias on a distant sign makes the digits flash in motion.
-    vec3 base=texture2D(signs,coord).rgb;
+    vec3 base=texture2D(signs,coord,-.45*surfaceDetail).rgb;
     vec3 delta=P-playerPos;
     float along=dot(delta,playerDir);
     float across=abs(dot(delta.xz,vec2(-playerDir.z,playerDir.x)));

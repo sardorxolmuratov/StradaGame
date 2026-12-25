@@ -14,8 +14,9 @@ function hoop(id,u,v,out){
     return out.set(r*u,r*v+(v<0?.008:.015)*v*v,.002*v)
   }
   let y=.178*v
-  if(id===0&&y<-.126)y=-.126-(1-exp((y+.126)/.018))*.018
-  return out.set((id===0?.171:.178)*u,y,(id===0?-.003:-.006)*v)
+  if((id===0||id===3)&&y<-.126)y=-.126-(1-exp((y+.126)/.018))*.018
+  if(id===4)y=.169*v
+  return out.set(((id===0||id===3)?.171:id===4?.169:.178)*u,y,((id===0||id===3||id===4)?-.003:-.006)*v)
 }
 
 // Palm and sleeve bones share a pivot just inside the cuff. Steering rotates
@@ -33,7 +34,7 @@ export function makeGrip(){
   function chord(id,s,u,v,out){
     hoop(id,c0*u+s*s0*v,c0*v-s*s0*u,heel)
     hoop(id,c1*u-s*s1*v,c1*v+s*s1*u,out)
-    if(id===0&&(heel.y<-.126||out.y<-.126)){
+    if((id===0||id===3)&&(heel.y<-.126||out.y<-.126)){
       // On the Corsa's flattened lower arc, equal angular intervals shorten
       // the fingers' contact span. Correct each end by its measured length
       // before fitting the palm, easing the change at the rounded shoulder.
@@ -46,7 +47,7 @@ export function makeGrip(){
     }
     return out.sub(heel).normalize()
   }
-  const rest=[0,1,2].map(id=>[-1,1].map(s=>{
+  const rest=[0,1,2,3,4].map(id=>[-1,1].map(s=>{
     const tangent=chord(id,s,s,0,new T.Vector3())
     const arc=heel.x-hoop(id,s,0,centre).x
     return {tangent,arc}

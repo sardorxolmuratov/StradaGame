@@ -72,7 +72,7 @@ The route menu lets you revisit locations. A clean time trial starts at the begi
 
 ### Performance
 
-Start with **Settings → Video → Graphics** and enable **Adaptive resolution**. Low and a 30 FPS limit can help on phones. Auto is the default for new players. Adaptive changes the internal shading resolution, shadow resolution and reflection workload during driving. The chosen road and forest distances stay in place. The display is reconstructed across frames. Parked views and photos return to the preset’s full budget. Disabling adaptive resolution holds that preset’s pixel budget while moving and can be much slower.
+Choose a preset in **Settings → Video → Graphics**. Desktop profiles start on Ultra and smaller touch devices start on Auto. The first launch of this revision sets existing desktop profiles to Ultra once. Selecting Low through Ultra fixes the pixel budget. Choose Auto or switch Adaptive resolution back on to allow a lower driving resolution. Low and a 30 FPS limit can help on phones. Adaptive changes the internal shading resolution, shadow resolution and reflection workload during driving. The chosen road and forest distances stay in place. The display is reconstructed across frames. Parked views and photos return to the preset’s full budget. Disabling adaptive resolution holds that preset’s pixel budget while moving and can be much slower.
 
 On smaller touchscreens, Auto and Low cap the main render at 1.28 and 0.96 megapixels respectively. Supported browsers also load smaller versions of sky, building and distant landscape textures into graphics memory at these two settings. Road markings, signs, dashboard instruments and car textures keep their original detail. The download size stays the same. Switching to Medium or higher restores the larger textures progressively.
 
@@ -127,6 +127,12 @@ node tools/check-duo.mjs --relay --reload --impact
 For a separate deployment, serve `dist/` and the Worker in `server/index.js` from the same HTTPS origin. Bind the asset service as `ASSETS` and a D1 database as `DB`. Apply `server/drizzle/0000_private_drive.sql` once. Generate your own private launcher with `node tools/host-access.mjs https://your-site.example`. The command creates `STRADA-Privat.html` in your home directory and prints the digest for the server secret `STRADA_HOST_SHA256`. Keep the launcher outside the repository and deployment. Changing that secret invalidates the old host pass. Existing sessions keep their own seat credentials until closed or expired.
 
 The shipped Sites deployment uses the same content with an additional lossless geometry packing step. `tools/site-static.mjs` expects a separately initialized Sites checkout. `tools/check-site.mjs` verifies unpacked model and asset hashes against `dist/`. A standard static web server can use the regular `dist/` output directly.
+
+### SF90 studio edition
+
+The fourth garage slot is the SF90. Use C to reach the cockpit. The speed needle, digital reading, gear, RPM and steering wheel lights follow the simulation. The display uses Settings → View → Speed & distance.
+
+The local source kit provided `art/FerrariSF90.blend`, `public/models/sf90-detail.glb` and the STR1 packer in `art/sf90_blend.py`. The studio edition reuses the main shell, tyres, discs and interior surfaces. `art/sf90_studio.py` builds the new forgings, optics, aero, powertrain details, trim and UV-mapped instrument panel in Blender 5.3. Run it from a fresh Blender session to regenerate `art/SF90-Studio.blend`, `public/models/sf90-studio.car` and `public/models/sf90-studio.glb`. This replaces the three generated files. The scale in Blender is a framing guide. The moving display is drawn by `src/sf90-cockpit.js`. The road reflection reuses the reduced `sf90-lite.car`.
 
 ### Editing the world
 

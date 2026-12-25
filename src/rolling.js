@@ -6,6 +6,8 @@ import {machining} from './machining.js'
 const profile=[
   [.262,.145,5],[.273,.147,7],[.221,.128,5],
   [.235,.126,5],[.243,.139,6],[.188,.111,12],
+  [.262,.143,5],
+  [.262,.141,10]
 ]
 
 // Integrate a periodic spoke pattern over the 7.28 ms optics exposure.
@@ -23,7 +25,7 @@ function coverage(speed,radius,count,split){
 export function attachRolling(car){
   const {params,data}=car,id=data.variant??data.id
   const [lip,width,count]=profile[id]??profile[0]
-  const split=id===0||id===1||id===3
+  const split=id===0||id===1||id===3||id===6||id===7
   const alignment=new Vector4(0,0,0,-1),motion=new Vector2(),glow=new Vector4(0,0,0,0)
   params.wheelAlignment={value:alignment}
   params.wheelMotion={value:motion}
@@ -147,7 +149,7 @@ vec3 rollingSurface(vec3 c,int m,vec3 ambient,vec3 reflection,float shade){
       vec3 rim=wheelFinish.w==2.?vec3(.474,.297,.129):vec3(.303,.311,.326);
       if(coachFinish.z>.5)rim=mix(rim,forgedRim(coachFinish.z),.67);
       float pad=smoothstep(.086,.112,vWheel.z)*(1.-smoothstep(.175,.21,vWheel.z))
-        *(1.-smoothstep(.071,.109,abs(vWheel.y)))*float(wheelFinish.w<1.5);
+        *(1.-smoothstep(.071,.109,abs(vWheel.y)))*float(wheelFinish.w<1.5||wheelFinish.w>5.5);
       vec3 inside=mix(vec3(.051+.168*barrel),vec3(.69,.051,.016),pad);
       vec3 mean=mix(inside,rim,face)*light+reflection*.046;
       c=mix(c,mean,vWheel.x*travel);

@@ -8,7 +8,9 @@ import {makeGrip} from './cockpit-hands.js'
 export const cabins=[
   {rail:[.785,.416,1.233,.876],rake:[.719,1.515,1.541,3.095],helm:[.813,-.306,.272,9.52],rest:.132},
   {rail:[.734,.487,1.159,.835],rake:[.754,1.198,1.931,3.126],helm:[.805,-.296,.233,7.37],rest:.112},
-  {rail:[.741,.345,1.199,.825],rake:[.667,1.057,1.826,2.046],helm:[.803,-.318,.321,10.8],rest:.093}
+  {rail:[.741,.345,1.199,.825],rake:[.667,1.057,1.826,2.046],helm:[.803,-.318,.321,10.8],rest:.093},
+  {rail:[.651,.682,1.098,.784],rake:[.563,1.450,2.623,3.200],helm:[.718,-.324,.306,9.00],rest:.105},
+  {rail:[.680,.600,1.115,.790],rake:[.560,1.420,2.500,3.100],helm:[.7395,-.4848,.2754,9.00],rest:.115}
 ]
 
 export function attachCabin(params,id){
@@ -96,7 +98,12 @@ float piping(float x,float halfWidth){
 // and transmission tint of the second pane. Probe sampling is confined
 // to the actual opening and uses explicit LOD to soften distant scenery.
 vec3 farWindow(vec3 p,vec3 ray,vec3 view){
+  bool sf90=wheelFinish.w>5.5;
   bool back=ray.z>0.;
+  if(sf90&&back){
+    // The SF90 closes behind the headrests with an upholstered engine bulkhead.
+    return vec3(.048,.053,.061)*(.52+.68*sat((p.y-.7)*2.));
+  }
   float slope=back?cabinRake.w:cabinRake.z;
   float edge=back?cabinRake.y:cabinRake.x;
   float side=(cabinRail.x-sign(ray.x)*p.x-cabinRail.y*(p.y-1.))
@@ -111,9 +118,9 @@ vec3 farWindow(vec3 p,vec3 ray,vec3 view){
     float front=h+.118+.724*q.z;
     float rear=h+.179-.39*q.z;
     margin=min(q.y-sill,min(h,min(front,rear))-q.y);
-    margin=min(margin,abs(q.z-.49-.157*(q.y-1.))-.021);
+    if(!sf90)margin=min(margin,abs(q.z-.49-.157*(q.y-1.))-.021);
   }else{
-    float width=back?.505-.064*float(wheelFinish.w==1.):.602;
+    float width=back?.505-.064*float(wheelFinish.w==1.):sf90?.565:.602;
     margin=min(width-abs(q.x)-.123*(q.y-1.),min(q.y-(back?.941:.814),h+.023-q.y));
   }
   float aperture=smoothstep(.001,.022,margin);
@@ -163,19 +170,24 @@ float hoop(vec2 at,bool vintage,bool track){
 }
 
 void cabinParts(vec3 p,vec3 d,bool vintage,bool track,inout vec2 hit,inout vec3 uvw){
+  bool sf90=abs(wheelFinish.w-6.)<.5;
+  bool veyron=abs(wheelFinish.w-7.)<.5;
+  bool hero=sf90||veyron;
 
   // The parcel shelf and the stitched upper dash sit at different
   // heights. The lower parts of the seats naturally disappear behind them.
   if(d.y<-.001){
-    float t=(.933-p.y)/d.y;
-    float z=p.z+d.z*t;
-    if(t>0.&&t<hit.x&&z>.693&&z<1.53){
-      hit=vec2(t,8.);
-      if(d.z<=0.)return; // shelf ahead of every interior fitting
+    if(!hero){
+      float t=(.933-p.y)/d.y;
+      float z=p.z+d.z*t;
+      if(t>0.&&t<hit.x&&z>.693&&z<1.53){
+        hit=vec2(t,8.);
+        if(d.z<=0.)return; // shelf ahead of every interior fitting
+      }
     }
-    t=(.762-p.y)/d.y;
-    z=p.z+d.z*t;
-    if(t>0.&&t<hit.x&&z<-.543&&z>-1.108){
+    float t=((hero?.800:.762)-p.y)/d.y;
+    float z=p.z+d.z*t;
+    if(t>0.&&t<hit.x&&z<(hero?-.520:-.543)&&z>-1.108){
       hit=vec2(t,6.);
       if(d.z>=0.&&z<-.81)return;
     }
@@ -184,29 +196,31 @@ void cabinParts(vec3 p,vec3 d,bool vintage,bool track,inout vec2 hit,inout vec3 
   // Tilt both buckets about their shoulders. Each bolster spans the
   // back pad and the narrower head restraint, with room for a helmet.
   vec3 seat=p;
-  seat.z-=.237*(p.y-.921);
+  seat.z-=.237*(p.y-(hero?.84:.921));
   vec3 recline=d;
   recline.z-=.237*d.y;
   for(int row=0;row<2;row++){
-    float x=row==0?-.345:.345;
-    cushion(seat-vec3(x,.692,.464),recline,vec3(.229,.325,.103),1.,hit,uvw);
-    cushion(seat-vec3(x,.863,.436),recline,
-            vec3(track?.265:.246,vintage?.116:.138,.138),2.,hit,uvw);
-    headPad(seat-vec3(x,1.061,.451),recline,vintage,hit,uvw);
+    float x=row==0?(veyron?-.390:-.345):(veyron?.390:.345);
+    cushion(seat-vec3(x,hero?.580:.692,hero?.400:.464),recline,vec3(.229,.325,.103),1.,hit,uvw);
+    cushion(seat-vec3(x,hero?.765:.863,hero?.370:.436),recline,
+            vec3(track?.265:hero?.235:.246,vintage?.116:hero?.215:.138,hero?.115:.138),2.,hit,uvw);
+    headPad(seat-vec3(x,hero?.958:1.061,hero?.380:.451),recline,vintage,hit,uvw);
   }
 
   // The rear camera often sees only the backs. Even at full travel,
   // the helmet stops at z = .384 and the forearms end well before it.
-  if(d.z<0.&&hit.y>0.&&p.z+d.z*hit.x>.388)return;
+  if(d.z<0.&&hit.y>0.&&p.z+d.z*hit.x>(hero?.350:.388))return;
 
   // Closed helmet, racing suit, and two sleeved forearms. Rotate the
   // steering index about the actual inclined steering-column pivot.
-  vec3 centre=vec3(-.345+cabinMotion.z,1.062,.232+cabinMotion.w);
-  cushion(p-centre,d,vec3(.113,.136,.139),5.,hit,uvw);
-  cushion(p-centre+vec3(0,.067,.067),d,vec3(.098,.061,.098),14.,hit,uvw);
-  cushion(p-vec3(-.345,.754,.203),d,vec3(.226,.239,.123),4.,hit,uvw);
-  cushion(p-vec3(-.345,.736,-.626),d,vec3(.261,track?.15:.172,.173),7.,hit,uvw);
-  vec3 j=p-vec3(-.345,cabinColumn.xy);
+  float drvX=veyron?-.390:-.345;
+  vec3 centre=vec3(drvX+cabinMotion.z,(hero?.952:1.062),(hero?.200:.232)+cabinMotion.w);
+  vec3 helmSize=hero?vec3(.104,.122,.128):vec3(.113,.136,.139);
+  cushion(p-centre,d,helmSize,5.,hit,uvw);
+  cushion(p-centre+(hero?vec3(0,.060,.060):vec3(0,.067,.067)),d,hero?vec3(.090,.056,.090):vec3(.098,.061,.098),14.,hit,uvw);
+  cushion(p-vec3(drvX,hero?.685:.754,hero?.180:.203),d,vec3(.226,.239,.123),4.,hit,uvw);
+  cushion(p-vec3(drvX,hero?.740:.736,hero?-.550:-.626),d,vec3(hero?.22:.261,track?.15:hero?.12:.172,hero?.14:.173),7.,hit,uvw);
+  vec3 j=p-vec3(drvX,cabinColumn.xy);
   mat2 tilt=mat2(cabinReach.x,cabinReach.y,-cabinReach.y,cabinReach.x);
   j.yz=tilt*j.yz;
   vec3 course=vec3(d.x,tilt*d.yz);
@@ -227,7 +241,7 @@ void cabinParts(vec3 p,vec3 d,bool vintage,bool track,inout vec2 hit,inout vec3 
     }
   }
   // Passenger-side instrument on the Corsa, twin gauges in the classic.
-  if(!track)cushion(p-vec3(.014,.773,-.694),d,vec3(vintage?.112:.051,.078,.096),12.,hit,uvw);
+  if(!track)cushion(p-(sf90?vec3(.22,.72,-.62):vec3(.014,.773,-.694)),d,vec3(vintage?.112:.051,.078,.096),12.,hit,uvw);
 
   // Suspended mirror and stem. The exterior roof pressing constrains
   // its mounting height, especially under the Falco's lower header.
@@ -250,13 +264,19 @@ vec3 cabinView(vec3 p,vec3 view,vec3 reflected,float shade){
   // The body transform is rigid. Row multiplication by the rotation is
   // its inverse, so heading, road banking, pitch and roll all cancel.
   vec3 d=(-view)*mat3(modelMatrix);
-  bool vintage=wheelFinish.w>1.5;
+  bool vintage=wheelFinish.w>1.5&&wheelFinish.w<5.5;
   bool track=wheelFinish.w==1.;
+  bool sf90=abs(wheelFinish.w-6.)<.5;
+  bool veyron=abs(wheelFinish.w-7.)<.5;
+  bool redBody=sf90&&paintRGB.r>.36&&paintRGB.r>paintRGB.g*1.85&&paintRGB.r>paintRGB.b*1.85;
+  bool deepRed=redBody&&paintRGB.b>paintRGB.g*1.2;
   vec3 uvw=vec3(0.);
   vec2 hit=vec2(4.,0.);
   cabinParts(p,d,vintage,track,hit,uvw);
-  vec3 trim=track?vec3(.436,.094,.045):vintage?vec3(.332,.202,.117):vec3(.389,.310,.193);
-  vec3 hide=track?vec3(.118,.124,.132):vintage?vec3(.209,.149,.111):vec3(.19,.178,.166);
+  vec3 trim=veyron?vec3(.08,.34,.88):redBody?vec3(.58,.095,.08):track?vec3(.436,.094,.045):vintage?vec3(.332,.202,.117):vec3(.389,.310,.193);
+  vec3 hide=veyron?vec3(.56,.28,.12)
+           :sf90?(redBody?(deepRed?vec3(.31,.042,.056):vec3(.43,.052,.048)):vec3(.078,.083,.091))
+           :track?vec3(.118,.124,.132):vintage?vec3(.209,.149,.111):vec3(.19,.178,.166);
   vec3 ink=vec3(.052,.058,.068);
   vec3 material;
   vec3 q=p+d*hit.x;
@@ -269,7 +289,7 @@ vec3 cabinView(vec3 p,vec3 view,vec3 reflected,float shade){
     material=farWindow(p,d,view);
   }else if(shape<=3){
     // Fluted upholstery, raised seams and cut-outs for a pair of belts.
-    vec2 leather=shape==3?vec2((abs(q.x)-.345)/.138,(q.y-1.061)/cabinColumn.w):n.xy;
+    vec2 leather=shape==3?vec2((abs(q.x)-.345)/.138,(q.y-(sf90?.958:1.061))/cabinColumn.w):n.xy;
     float edge=abs(leather.x)+.193*abs(leather.y);
     float welt=piping(edge-(shape==3?.867:.723),.048);
     float gather=shape==1?piping(abs(leather.x)-.411,.063):piping(leather.y+.043,.074);
@@ -293,7 +313,7 @@ vec3 cabinView(vec3 p,vec3 view,vec3 reflected,float shade){
   }else if(shape==5||shape==14){
     // Both the crown and the projecting chin share one shell finish.
     // The smoke shield narrows at its pivots, with a curved upper lip.
-    vec3 h=(q-vec3(-.345+cabinMotion.z,1.062,.232+cabinMotion.w))/vec3(.113,.136,.139);
+    vec3 h=(q-vec3(-.345+cabinMotion.z,(sf90?.952:1.062),(sf90?.200:.232)+cabinMotion.w))/(sf90?vec3(.104,.122,.128):vec3(.113,.136,.139));
     float brow=.176+.136*sat(-h.z)-.081*h.x*h.x;
     float width=.072+.184*smoothstep(-.07,.862,-h.z);
     float bezel=max(abs(h.y-brow)-width,h.z-.139+1.93*(h.y-.153)*(h.y-.153));

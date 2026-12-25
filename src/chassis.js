@@ -19,7 +19,13 @@ export const setup=[
     corner:12.4,aero:.000196,delivery:.068,spring:1.115,brakes:.615,lock:.441,boost:.969},
   {wb:2.49,radius:.334,front:.484,height:.528,inertia:1.47,drive:0,
     nose:2.215,tail:2.208,redline:7440,gears:[82,133,191,243,292],
-    corner:10.1,aero:.000089,delivery:.235,spring:.873,brakes:.646,lock:.524,boost:.941}
+    corner:10.1,aero:.000089,delivery:.235,spring:.873,brakes:.646,lock:.524,boost:.941},
+  {wb:2.653,radius:.352,front:.455,height:.42,inertia:1.58,drive:.24,
+    nose:2.35,tail:2.37,redline:8000,gears:[68,108,154,202,248,294,326,355],
+    corner:12.6,aero:.000185,delivery:.062,spring:1.12,brakes:.62,lock:.48,boost:.94},
+  {wb:2.713,radius:.3566,front:.44,height:.415,inertia:1.68,drive:.35,
+    nose:2.21,tail:2.26,redline:7200,gears:[78,125,178,236,298,358,415],
+    corner:12.8,aero:.000180,delivery:.058,spring:1.10,brakes:.64,lock:.48,boost:.96}
 ]
 
 export function setRatio(s,snap){
@@ -49,7 +55,7 @@ export function setRatio(s,snap){
   }
   if(next!==s.gear&&(snap||next===-1||s.gear===-1||s.shift<=0)){
     if(!snap&&speed>12&&next>0){
-      const length=next>s.gear?[.151,.092,.243][s.carId]:.126
+      const length=next>s.gear?[.151,.092,.243,.075,.080][s.carId]:.126
       s.shiftFrom=s.gear
       s.shift=s.shiftLength=length
       s.downshift=next<s.gear
@@ -173,7 +179,7 @@ export function stepChassis(s,input,dt){
   s.throttle=damp(s.throttle,gas,gas>s.throttle?19:31,dt)
   s.hand=damp(s.hand,hand,hand>s.hand?13:8,dt)
   s.brake=damp(s.brake,stop,26,dt)
-  s.angle=damp(s.angle,turn,auto?19:turn===0?13.4:turn*s.angle<0?11.2:7.8,dt)
+  s.angle=damp(s.angle,turn,auto?19:turn===0?45:turn*s.angle<0?60:45,dt)
   const u=s.vel,v=s.sideVel,r=s.rot,speed=abs(u)
   const slope=grade(s.d)
   const incline=bank(s.d)-.00234*s.l
@@ -185,7 +191,8 @@ export function stepChassis(s,input,dt){
   s.normalG=damp(s.normalG,vertical,8,dt)
   s.lamps=tunnelShade(s.d)
   const wet=s.wetness*(1-.54*s.lamps)
-  const coefficient=car.grip*(1.274-.221*wet)*(pilot?1.065:1)
+  const steerGrip=auto?1:1+.45*smooth(.05,.45,abs(s.angle))
+  const coefficient=car.grip*(1.274-.221*wet)*(pilot?1.065:1)*steerGrip
   stepAero(s,dt)
   const wingDown=s.ride.wingDownN/car.weight
   const g=GRAVITY*(s.normalG+cfg.aero*speed*speed)+wingDown
@@ -205,27 +212,28 @@ export function stepChassis(s,input,dt){
   const beta=atan2(v,max(2.4,speed))
   const course=s.yaw+dir*beta
   const reverse=dir<0
-  const inputMax=min(speed*.887*cfg.lock/cfg.wb,grip*(pilot?1.06:1.2)/max(3,speed))
+  const inputMax=min(speed*(auto?.887:1.55)*cfg.lock/cfg.wb,grip*(auto?1.06:pilot?2.15:2.35)/max(3,speed))
   const preview=curve(s.d+u*(auto ? .138:.103))
   // Timed sectors deliberately leave most of each turn to the driver.
   const feed=auto?1:s.racing?(tour ? .281:.143):(tour ? .889:.436)
   const rFeed=preview*u*feed/max(.82,1-s.l*preview)
   const straighten=clamp(speed*.53,.06,pilot?3.92:2.89)
   const headingError=clamp(course,-.47,.47)
-  const aimAssist=reverse?0:(rFeed-straighten*headingError)
+  const assistScale=auto?1:max(0,1-max(abs(turn),abs(s.angle))*3)
+  const aimAssist=reverse?0:(rFeed-straighten*headingError)*assistScale
   const demand=(s.angle+s.alignment)*inputMax*dir+(1-.727*s.hand)*aimAssist
-  const target=clamp(demand,-inputMax*1.215,inputMax*1.215)
+  const target=clamp(demand,-inputMax*(auto?1.215:1.5),inputMax*(auto?1.215:1.5))
   const low=1-smooth(3,10,speed)
   // Geometric lock, slip compensation, then a stabilizing rack correction.
   const kinematic=atan(cfg.wb*target/max(.61,speed))*dir
-  const slipComp=target*speed*.00176*dir
-  const rateComp=clamp((target-r)*.098*dir,-.104,.104)
+  const slipComp=target*speed*(auto?.00176:.0024)*dir
+  const rateComp=clamp((target-r)*(auto?.098:.12)*dir,-(auto?.104:.13),auto?.104:.13)
   const manual=s.angle*cfg.lock
   const desired=mix(kinematic+slipComp+rateComp,manual,low)
   // The driver can oppose a damaged rack. A fresh tie-rod strike reaches
   // the wheels even when the wreck has no steering input.
   s.steerDemand=clamp((s.wrecked?0:desired)+ride.rack,-cfg.lock,cfg.lock)
-  s.steer=damp(s.steer,s.steerDemand,19.5,dt)
+  s.steer=damp(s.steer,s.steerDemand,auto?19.5:70,dt)
   const sd=sin(s.steer),cd=cos(s.steer)
   const fwdFront=u*cd+(v+a*r)*sd
   const frontSlip=atan2(u*sd-(v+a*r)*cd,max(5.5,abs(fwdFront)))
@@ -269,10 +277,11 @@ export function stepChassis(s,input,dt){
   const imbalance=clamp(split,-splitLimit,splitLimit)
   const roadMoment=(dir*ride.pull+imbalance*ride.track*.5)*(pilot ? .283:.555)*smooth(2,9,speed)
   const yawMoment=(a*fy-b*fy1+roadMoment)/cfg.inertia
-  const stability=((pilot?3.83:2.47)+4.78*brake)*(1-.878*s.hand)*smooth(3,13,speed)
-  const yawSafe=clamp(grip/max(6,speed),.138,2.1)
+  const yawPower=auto?1:1.85
+  const stability=((pilot?3.83:2.47)*yawPower+4.78*brake)*(1-.878*s.hand)*smooth(3,13,speed)
+  const yawSafe=clamp(grip/max(6,speed)*(auto?1:2),.138,auto?2.1:3.6)
   const counter=beta*stability*(1.62+smooth(.07,.184,abs(beta))*2.21)
-  const corrective=clamp((target-r)*stability+counter,-3.83,3.83)
+  const corrective=clamp((target-r)*stability+counter,-(auto?3.83:8.5),auto?3.83:8.5)
   const spin=clamp((abs(r)-yawSafe*1.24)*5.58,0,6.6)*sign(r)
   const yawAcc=yawMoment+corrective-spin*(1-.63*s.hand)
   const maxSpin=auto ? .32:.986

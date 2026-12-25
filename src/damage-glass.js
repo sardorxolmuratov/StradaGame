@@ -18,7 +18,7 @@ export function prepareGlass({rest,normal,ids,scale,variant}){
     label[i]=slot+1
     vertices[slot].push(i*3)
   }
-  if(variant>=3){
+  if(variant>=3&&variant<6){
     const lower=[.945,1.036,.994][variant-3]??.945
     const front=[-.115,-.175,-.44][variant-3]??-.115
     const rear=[1.612,1.667,1.928][variant-3]??1.612
@@ -39,7 +39,7 @@ export function prepareGlass({rest,normal,ids,scale,variant}){
         bottom=min(bottom,rest[i*3+1])
         i++
       }
-      if(i-start<24||bottom<.751||abs(rest[start*3+2])>1.69)continue
+      if(i-start<24||bottom<.751||abs(rest[start*3+2])>(variant===6?1.88:1.69))continue
       const slot=left>0?3:right<0?2:rest[start*3+2]<0?0:1
       for(let j=start;j<i;j++)mark(j,slot)
     }

@@ -17,11 +17,11 @@ const poster='data:image/webp;base64,'+(await readFile('dist/plates/2.webp')).to
 const initial=html.replace(/src="\.?\/plates\/2\.webp"/,'src="'+poster+'"').replace(/<script[^<>]*src="\.\/assets\/[^"]+?\.js"><\/script>/,'')
   .replace(/<link[^<>]*href="\.\/assets\/[^"]+?\.css">/,()=>'<style>'+css+'</style>')
   .replace('</body>','').replace('</html>','').trimEnd()
-const kinds={'.png':'image/png','.webp':'image/webp','.mp3':'audio/mpeg','.js':'text/javascript'}
+const kinds={'.png':'image/png','.webp':'image/webp','.mp3':'audio/mpeg','.js':'text/javascript','.glb':'model/gltf-binary'}
 const order=[]
 for(const dir of ['plates','models','surface','sound']){
   for(const name of (await readdir('dist/'+dir)).sort()){
-    if(!/\.(car|bin|webp|png|mp3)$/.test(name))continue
+    if(!/\.(car|bin|webp|png|mp3|glb)$/.test(name))continue
     order.push(dir+'/'+name)
   }
 }
@@ -33,7 +33,7 @@ try{
   for(const name of order){
     const type=kinds[extname(name)]||'application/octet-stream'
     let contents=await readFile('dist/'+name)
-    const zip=/\.(bin|car|js)$/.test(name)
+    const zip=/\.(bin|car|js|glb)$/.test(name)
     if(zip)contents=gzipSync(contents,{level:7})
     const encoded=contents.toString('base64')
     const tag='<script type="application/octet-stream" data-file="'+name+'" data-type="'+type+'"'+(zip?' data-gzip':'')+'>'

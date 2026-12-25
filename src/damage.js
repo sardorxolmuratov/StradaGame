@@ -146,7 +146,12 @@ function damageShaders(source){
         cleanBody();
         if(lampFault>.5)damagedOptics(gl_FragColor);
         if(vCrease.x>.001||heatSpot.w>.001||hotScar.w>.001)gl_FragColor.rgb=markedSurface(gl_FragColor.rgb);
+        vec3 intactGlass=gl_FragColor.rgb;
         if(brokenGlass>.5&&vPane>.5)gl_FragColor.rgb=brokenPane(gl_FragColor.rgb);
+        #ifndef LITE
+          bool rearBayGlass=abs(wheelFinish.w-6.)<.5&&abs(vPane-2.)<.5&&vLocal.z>1.15;
+          if(((insideCabin>.5&&vLocal.z<1.15)||rearBayGlass)&&vPane>.5&&distance(gl_FragColor.rgb,intactGlass)<.06)discard;
+        #endif
       }
     `
   }
@@ -166,7 +171,7 @@ function damageMaterial(source,map,heat,panel){
 // solver when a car is actually struck, never uploaded by these proxies.
 // Keep a reference during repairs so the next impact can reuse the program.
 export function impactPrograms(cars,fx){
-  return cars.filter(car=>car?.shell).map(car=>{
+  return cars.filter(car=>car?.shell&&!car.data?.glb&&car.shell.geometry).map(car=>{
     const material=damageMaterial(car.shell.material,fx.wear,fx.heat,{uniforms:{}})
     const proxy=new T.Mesh(car.shell.geometry,material)
     proxy.visible=false
@@ -373,6 +378,22 @@ function markUpload(attr,ranges){
 export class PanelDamage {
   constructor(car,map,heat,jobs=null){
     this.car=car
+    this.hotScar=new T.Vector4(0,0,0,0)
+    this.wave=new T.Vector4(0,0,0,0)
+    this.axis=new T.Vector4(0,0,0,0)
+    this.uniforms={}
+    this.id=0
+    this.events=0
+    this.queued=[]
+    this.disposed=false
+    if(car.data?.glb||!car.shell?.geometry){
+      this.glb=true
+      this.lamps={active:false}
+      this.lenses={open:false}
+      this.trim={active:false}
+      this.glass={active:false}
+      return
+    }
     this.pristine=car.shell.geometry
     this.original=car.shell.material
     this.geometry=this.pristine.clone()
@@ -384,9 +405,6 @@ export class PanelDamage {
     this.glass=new GlassDamage(this.source)
     this.trim=new TrimDamage(this.geometry,this.source)
     this.lenses=new LensDamage(this.geometry,this.source)
-    this.hotScar=new T.Vector4(0,0,0,0)
-    this.wave=new T.Vector4(0,0,0,0)
-    this.axis=new T.Vector4(0,0,0,0)
     this.uniforms={...this.lamps.uniforms,...this.glass.uniforms,...this.trim.uniforms,hotScar:{value:this.hotScar},
       foldWave:{value:this.wave},foldAxis:{value:this.axis}}
     this.material=damageMaterial(this.original,map,heat,this)
@@ -402,13 +420,9 @@ export class PanelDamage {
     // Let the cockpit use the exterior's actual glass and mirror mounts.
     // A pooled Motor receives this reference only for the current actor.
     this.car.panelDamage=this
-    this.id=0
-    this.events=0
-    this.queued=[]
     this.local=null
     this.hubs=null
     this.parkedHubs=null
-    this.disposed=false
     this.jobs=jobs
     jobs?.activate(this)
   }
@@ -420,7 +434,7 @@ export class PanelDamage {
       this.lamps.active||this.lenses.open||this.trim.active||this.glass.active||this.hotScar.w>0)
   }
   detach(){
-    if(!this.car)return
+    if(!this.car||this.glb)return
     if(this.car.panelDamage===this)this.car.panelDamage=null
     this.wave.w=0
     this.parkedHubs=this.hubs?.map(({load,retreat})=>({load,retreat}))??null
@@ -436,7 +450,7 @@ export class PanelDamage {
     this.original=null
   }
   attach(car){
-    if(this.disposed||this.car||car.shell.geometry!==this.pristine)return false
+    if(this.glb||this.disposed||this.car||car.shell.geometry!==this.pristine)return false
     this.car=car
     car.panelDamage=this
     this.original=car.shell.material
@@ -459,6 +473,7 @@ export class PanelDamage {
     return true
   }
   repair(){
+    if(this.glb){this.hotScar.set(0,0,0,0);this.wave.w=0;this.realign();this.events=0;return}
     if(this.disposed||!this.damaged)return
     this.lamps.repair()
     this.lamps.sync(this.car)
@@ -485,6 +500,7 @@ export class PanelDamage {
   dispose(){
     if(this.disposed)return
     this.disposed=true
+    if(this.glb){this.realign();this.car=null;return}
     this.jobs?.release(this)
     this.detach()
     this.parkedHubs=null
@@ -496,6 +512,10 @@ export class PanelDamage {
     const f=contactFrame(hit)
     if(!fresh)f.settled=true
     if(this.disposed||!this.car)return f
+    if(this.glb){
+      if(f.dv>7.8)this.bendSuspension(f)
+      return f
+    }
     if(this.lamps.strike(f,this.source))this.lamps.sync(this.car)
     const lenses=this.lenses.strike(f,this.lamps)
     const trim=this.trim.strike(f)
@@ -554,7 +574,7 @@ export class PanelDamage {
     // Photo/paused updates and repair must never accumulate uniform drift.
     car.updateFlex(this.tyreRide)
     const {tyreGround,tyrePatch,tyreSpindle,tyreProfile,tyreFold,tyreSplit}=car.material.uniforms
-    const limit=[.018,.015,.022][car.data.id]??.016
+    const limit=[.018,.015,.022,.015][car.data.id]??.016
     this.deflated=false
     let moved=false
     for(let i=0;i<4;i++){

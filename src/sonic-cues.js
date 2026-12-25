@@ -216,7 +216,7 @@ export class AcousticCues{
   }
   shift(delta,p){
     const up=delta>0,id=p[29]
-    const len=up?[.151,.092,.243][id]:.126
+    const len=up?([.151,.092,.243,.075,.080][id]??.151):.126
     const load=.36+.26*p[1]+.316*p[2]+.155*p[3]
     const pitch=(id===2?.883:id===1?1.124:1)*(.957+.087*this.rng())
     const inside=p[14],behind=p[19]*(1-.312*p[34])

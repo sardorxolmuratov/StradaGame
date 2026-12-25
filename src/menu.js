@@ -103,6 +103,7 @@ export class Menu {
         const end=button.querySelector('.end')
         const less=end?.firstElementChild?.contains(e.target)
         if(this.items?.includes(button))this.index=this.items.indexOf(button)
+        if(action==='set-quality'&&end?.lastElementChild?.contains(e.target)&&this.app.prefs.quality===qualityNames.length-1)return
         this.act(action,less?-1:1)
         button.blur()
       }
@@ -241,7 +242,7 @@ export class Menu {
     }
     if(this.page==='garage'){
       const paint=p.paints[s.carId]
-      body='<div class="stack"><div class="kicker">Verona &nbsp; / &nbsp; '+car.year+'</div><div class="subhead">'+car.name+'</div><div class="detail">'+car.type+'</div>'+
+      body='<div class="stack"><div class="kicker">'+(car.brand??(car.ownCabin?'Ferrari':'Verona'))+' &nbsp; / &nbsp; '+car.year+'</div><div class="subhead">'+car.name+'</div><div class="detail">'+car.type+'</div>'+
        stats([['Power',car.power+' hp'],['Curb weight',car.weight.toLocaleString('en-US')+' kg'],['Top speed',Math.round(car.speed*(p.imperial?.621371:1))+(p.imperial?' mph':' km/h')]])+
        '<div class="kicker">'+colours[paint][0]+'</div><div class="swatches">'+colours.map(([label,hex],i)=>'<button data-action="paint-'+i+'" aria-label="'+label+'" title="'+label+'" class="swatch '+(i===paint?'on':'')+'" style="--color:'+hex+'"></button>').join('')+'</div>'+
        lineup.map((v,i)=>row('car-'+i,v.name,'#0'+(i+1),s.carId===i?icon('check'):'')).join('')+
@@ -251,7 +252,7 @@ export class Menu {
     if(this.page==='workshop'){
       const paint=p.paints[s.carId]
       const order=p.designs[s.carId]
-      body='<div class="stack"><div class="kicker">Verona &nbsp; / &nbsp; '+car.name+'</div><div class="subhead">'+colours[paint][0]+(order[0]===2?' &nbsp; Nº '+raceNumbers[s.carId]:'')+'</div>'+
+      body='<div class="stack"><div class="kicker">'+(car.brand??(car.ownCabin?'Stradale':'Verona'))+' &nbsp; / &nbsp; '+car.name+'</div><div class="subhead">'+colours[paint][0]+(order[0]===2?' &nbsp; Nº '+raceNumbers[s.carId]:'')+'</div>'+
         '<div class="swatches">'+colours.map(([label,hex],i)=>'<button data-action="paint-'+i+'" aria-label="'+label+'" title="'+label+'" class="swatch '+(i===paint?'on':'')+'" style="--color:'+hex+'"></button>').join('')+'</div>'+
         adjust('repaint','Colour',colours[paint][0])+
         designOptions.map((choices,i)=>adjust('order-'+i,['Livery','Finish','Wheels'][i],choices[order[i]])).join('')+
@@ -348,9 +349,14 @@ export class Menu {
     this.index=i
     this.items.forEach((b,k)=>b.classList.toggle('selected',k===i))
     if(this.page==='settings'){
-      const [, ,help]=groups[this.group][1][i]
+      const [key, ,help]=groups[this.group][1][i]
       const text=this.root.querySelector('.optionHelp')
-      if(text)text.textContent=help
+      const g=this.app.game
+      if(text&&key==='quality'&&g.mainTarget){
+        const {width,height}=g.mainTarget
+        const mode=this.app.prefs.dynamic?'Adaptive up to':'Fixed at'
+        text.textContent=mode+' '+width+' × '+height+' px · '+g.cubeTarget.width+' px reflections · '+g.view.ahead+' m view'
+      }else if(text)text.textContent=help
     }
     if(scroll&&this.page!=='splits')this.items[i].scrollIntoView({block:'nearest'})
   }
@@ -410,6 +416,7 @@ export class Menu {
     }
     if(name==='increase'||name==='decrease'){
       const right=name==='increase'
+      if(right&&this.page==='settings'&&this.items[this.index]?.dataset.action==='set-quality'&&p.quality===qualityNames.length-1)return
       if(this.page==='garage'){
         this.act('paint-'+((p.paints[s.carId]+colours.length+(right?1:-1))%colours.length))
       }else if(this.page==='photo'){
@@ -460,6 +467,7 @@ export class Menu {
       }else if(labels[key]){
         const n=labels[key].length
         p[key]=(p[key]+step+n)%n
+        if(key==='quality')p.dynamic=p.quality===0
         if(key==='track'){app.audio.switchTrack(p.track);p.muted=false;if(!p.music)p.music=.35}
       }else if(key==='cinematic'){
         if(!event&&!app.reducedMotion.matches)p.cinematic=!p.cinematic

@@ -1,4 +1,7 @@
 import * as T from 'three'
+import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js'
+import {attachSF90} from './sf90-cockpit.js'
+import {attachVeyron} from './veyron-cockpit.js'
 import {attachAero} from './aero.js'
 import {attachFlex} from './flex.js'
 import {setupArm,moveArm} from './wishbone.js'
@@ -15,6 +18,10 @@ export const lineup = [
   {name:'Corsa 6S', year:'2025', type:'Twin-turbo flat six', power:518, weight:1510, speed:305, grip:1.08, edge:.994, tint:0},
   {name:'Falco R', year:'2026', type:'Naturally aspirated V10', power:702, weight:1430, speed:335, grip:1.16, edge:1.04, tint:1},
   {name:'Strale 82', year:'1982', type:'Turbocharged V6', power:362, weight:1150, speed:278, grip:.98, edge:.955, tint:3},
+  {name:'Ferrari SF90', year:'2020', type:'Twin-turbo V8 plug-in hybrid', power:986, weight:1570, speed:340, grip:1.22, edge:1.05, tint:1,
+    car:'./models/sf90-studio.car', liteCar:'./models/sf90-lite.car', detail:'./models/sf90-studio.glb', ownCabin:true},
+  {name:'Bugatti Veyron', brand:'Bugatti', year:'2014', type:'Quad-turbo 8.0L W16', power:1184, weight:1888, speed:407, grip:1.26, edge:1.005, tint:4,
+    car:'./models/veyron-studio.car', liteCar:'./models/veyron-lite.car', detail:'./models/veyron-studio.glb', ownCabin:true},
 ]
 export const colours=[
   ['Titanium','#626a76'],['Vermilion','#ab1e0a'],['Giallo','#f2a218'],['Alpine','#0e5148'],
@@ -25,7 +32,11 @@ export function paint(p){
   return new T.Color(rgb).convertLinearToSRGB()
 }
 export async function vehicleData(id,lite=false){
-  const res=await binary('./models/'+id+(lite?'-lite':'')+'.car')
+  const spec=lineup[id]
+  const custom=lite==='player'?spec?.liteCar:!lite?spec?.car:null
+  const isLite=Boolean(lite)
+  const path=custom??('./models/'+id+(isLite?'-lite':'')+'.car')
+  const res=await binary(path)
   if(!res.ok) throw Error('Vehicle '+id+' unavailable')
   const buf=await res.arrayBuffer()
   if(new Uint32Array(buf,0,1)[0]!==0x31525453) throw Error('Invalid vehicle data')
@@ -51,9 +62,21 @@ export async function vehicleData(id,lite=false){
     g.computeBoundingSphere()
     return g
   }
-  const variant=id
-  const label=localVehicles[id-3]??lineup[id]?.name
-  return prepareCalipers({id:id%3,variant,label,lite,offset,radius,frontRadius,rear,front,tail,body:group(),wheel:group()})
+  const body=group(), wheel=group(), steer=p<buf.byteLength?group():null
+  const liteData=!isLite&&spec?.liteCar?await vehicleData(id,'player'):null
+  let detail=null
+  if(!isLite&&spec?.detail&&typeof window==='object'&&typeof document!=='undefined'){
+    const dr=await binary(spec.detail)
+    if(!dr.ok)throw Error('SF90 cockpit unavailable')
+    const gltf=await new GLTFLoader().parseAsync(await dr.arrayBuffer(),'')
+    detail=gltf.scene
+    detail.updateMatrixWorld(true)
+  }
+  const variant=custom?(id===4?7:6):id
+  const modelId=custom?id:id%3
+  const label=!custom&&localVehicles[id-3]||spec?.name
+  return prepareCalipers({id:modelId,variant,label,lite:isLite,ownCabin:!!spec?.ownCabin,
+    offset,radius,frontRadius,rear,front,tail,body,wheel,steer,liteData,detail})
 }
 const vertexShader=/*glsl*/`
 varying vec3 vLocal,vWorld,vNormal,vFace;
@@ -84,7 +107,7 @@ uniform vec4 mirrorLamps;
 #endif
 #ifndef LITE
 uniform vec4 coatState;
-uniform float surfaceTag;
+uniform float surfaceTag, insideCabin;
 uniform vec3 sillState;
 #endif
 varying vec3 vLocal,vWorld,vNormal,vFace;
@@ -102,7 +125,7 @@ vec3 finishColor(int m){
   if(m==6)return vec3(.072,.071,.074);
   if(m==7)return vec3(.39,.009,.023);
   if(m==8 || m==9)return vec3(.54,.014,.028);
-  if(m==10)return vLocal.z< -1.38&&wheelFinish.w<2.5?vec3(.143,.174,.198):vec3(.74,.81,.94);
+  if(m==10)return vLocal.z< -1.38&&(wheelFinish.w<2.5||wheelFinish.w>5.5)?vec3(.143,.174,.198):vec3(.74,.81,.94);
   if(m==11)return vec3(.91,.891,.813);
   if(m==12)return vec3(.02,.197,.54);
   if(m==13)return vec3(.95,.634,.038);
@@ -121,6 +144,16 @@ void main(){
   if(dot(N,V)<0.)N*=-1.;
   float occ=vFinish.y;
   int m=int(vFinish.x+.5);
+  #ifndef LITE
+    if(insideCabin>.5){
+      // The SF90's live mirror replaces the silver backing, including
+      // the bevel that otherwise intersects the glass at oblique angles.
+      if(abs(wheelFinish.w-6.)<.5&&m==5&&abs(vLocal.x)>.964&&vLocal.z<-.33&&vLocal.z>-.45&&vLocal.y>.762)discard;
+      // The Veyron spaceframe and bulkhead remain in the damage mesh.
+      if(wheelFinish.w>6.5&&abs(vLocal.x)<.661&&vLocal.z>-.82&&vLocal.z<.56
+          &&((m==15&&vLocal.y>.72)||(m==14&&vLocal.y<.71)))discard;
+    }
+  #endif
   vec3 base=finishColor(m);
   #ifdef LITE
     // The light forging uses a single strip across the spoke instead
@@ -128,6 +161,7 @@ void main(){
     if(vWheel.x>=0.&&coachFinish.z>.5&&(m==4||(m==17&&vLocal.x>.1)))
       base=mix(base,forgedRim(coachFinish.z),.59);
   #endif
+  if(m==0&&wheelFinish.w>5.5)base=clamp(mix(vec3(dot(base,vec3(.22,.7,.08))),base,1.17),0.,1.);
   if(m==0&&coachFinish.x>.5)base=racingPaint(base,vLocal);
   float satin=float(m==0&&coachFinish.y==1.);
   float nacre=float(m==0&&coachFinish.y==2.);
@@ -240,16 +274,16 @@ void main(){
 #else
   vec3 ref=R;
 #endif
-  vec3 env=textureCube(probe,ref,blur).rgb;
+  vec3 env=textureCube(probe,ref,blur-.36*surfaceDetail*clear).rgb;
   float envY=dot(env,vec3(.317,.569,.114));
   // Clearcoat reflects light independently from the coloured layer below it.
   float spec=.041+.20*clear+.508*metal;
   if(m==0)spec=.306+.057*damp-.158*satin+.031*nacre;
-  if(m==1)spec=.591;
+  if(m==1)spec=abs(wheelFinish.w-6.)<.5&&vLocal.z>1.15?.18:.591;
 #ifndef LITE
   // Only the four bonded window groups. The headlight lenses and
   // reversing camera use the same material tag beyond these limits.
-  bool windowPane=m==1&&vLocal.y>.73&&vLocal.z> -1.32&&vLocal.z<1.69;
+  bool windowPane=m==1&&vLocal.y>.73&&vLocal.z> -1.32&&vLocal.z<(abs(wheelFinish.w-6.)<.5?1.15:1.69);
   float transmission=1.;
   if(windowPane){
     // Measure against the side rail in rest space. Denting the glass
@@ -342,25 +376,43 @@ void main(){
   }
   if(m==9)color+=vec3(1.,.139,.074)*(1.34+brake*1.56);
   if(m==8)color+=vec3(1.,.073,.04)*(.16+brake*2.7);
+  // The outer ruby lenses cover the Veyron's buried emitters. Light
+  // the visible surface in rest coordinates so it follows a deformed panel.
+  if(wheelFinish.w>6.5&&vLocal.z>2.0&&(m==7||m==8||m==9)){
+    vec3 p=vec3(abs(vLocal.x),vLocal.y,vLocal.z);
+    float stop=sat(brake*2.4);
+    if(p.x>.3&&p.y>.62){
+      vec2 centre=p.x<.47?vec2(.394,.712):vec2(.555,.715);
+      vec2 q=(p.xy-centre)/vec2(.070,.065);
+      float radius=length(q);
+      float ring=1.-smoothstep(.074,.167,abs(radius-.776));
+      float core=1.-smoothstep(.44,.63,radius);
+      float power=ring*(1.04+.23*lamps+stop*.86)+core*(.095+stop*1.51);
+      color=vec3(.265,.012,.015)+reflection*.085+vec3(1.,.043,.013)*power;
+    }else if(p.x<.24&&p.y>.785){
+      color=vec3(.29,.016,.011)+vec3(1.,.08,.016)*stop*1.6;
+    }
+  }
   // The headlamp has a dark convex lens over a reflective cup. Only
   // the small focal image and light pipes are tagged as emitters.
-  if(m==1&&wheelFinish.w<2.5&&vLocal.z< -1.54&&abs(vLocal.x)>.38&&vLocal.y>.53){
+  if(m==1&&(wheelFinish.w<2.5||wheelFinish.w>5.5)&&vLocal.z< -1.54&&abs(vLocal.x)>.38&&vLocal.y>.53){
     // Thin optical coating on the glass, violet at the outer edge.
     // Lens normals are in the original frame, even after panel damage.
     vec3 n=normalize(vFace);
-    vec3 axis=normalize(vec3(.076*sign(vLocal.x),wheelFinish.w>1.5?.21:.285,-1.));
+    bool classic=wheelFinish.w>1.5&&wheelFinish.w<5.5;
+    vec3 axis=normalize(vec3(.076*sign(vLocal.x),classic?.21:.285,-1.));
     float incidence=sat(dot(n,axis));
     float caustic=smoothstep(.937,.999,incidence)*smoothstep(.59,.98,nv);
     float rim=1.-smoothstep(.73,.88,incidence);
-    vec3 tint=wheelFinish.w>1.5?vec3(.219,.185,.126):vec3(.074,.173,.266);
+    vec3 tint=classic?vec3(.219,.185,.126):vec3(.074,.173,.266);
     color=color*(.591+.25*f)+(.061+.219*rim)*vec3(.41,.44,.68)*occ;
     color+=tint*(.48+1.69*lamps)*caustic;
   }
   if(m==10){
-    if(vLocal.z< -1.38&&wheelFinish.w<2.5){
+    if(vLocal.z< -1.38&&(wheelFinish.w<2.5||wheelFinish.w>5.5)){
       // Narrow forward lobe, a slower roll-off on a raised lamp at
       // oblique angles. Keep the glass edges beneath the white point.
-      bool classic=wheelFinish.w>1.5;
+      bool classic=wheelFinish.w>1.5&&wheelFinish.w<5.5;
       vec3 bulb=classic?vec3(1.,.823,.614):vec3(.766,.891,1.);
       float lobe=nv*nv;
       float flux=(.514+.52*lobe+.452*lobe*lobe)*(.86+lamps*1.89);
@@ -383,6 +435,12 @@ void main(){
     float tag=surfaceTag;
   #endif
   if(m==9 || (m==8 && brake>.1)) tag+=.116;
+  #ifndef COACH_SKIN
+    #ifndef LITE
+      bool rearBayGlass=abs(wheelFinish.w-6.)<.5&&m==1&&vLocal.z>1.15;
+      if((insideCabin>.5&&windowPane)||rearBayGlass)discard;
+    #endif
+  #endif
   gl_FragColor=vec4(aerial(color,P),tag);
 }`
 export class Motor extends T.Group{
@@ -394,6 +452,7 @@ export class Motor extends T.Group{
     if(data.lite)uniforms.mirrorLamps={value:new T.Vector4(1,1,1,1)}
     if(!data.lite){
       uniforms.surfaceTag={value:.04}
+      uniforms.insideCabin={value:0}
       uniforms.coatState={value:new T.Vector4(.85,.044,.044,.174)}
       uniforms.sillState={value:new T.Vector3(.018,.018,0)}
       this.updateCabin=attachCabin(uniforms,data.id)
@@ -404,6 +463,15 @@ export class Motor extends T.Group{
     this.shell=new T.Mesh(data.body,this.material)
     this.shell.name=data.label??lineup[data.id].name
     this.add(this.shell)
+    if(!data.detail&&data.steer){
+      const col=new T.Group()
+      col.position.set(-.3464,.7325,-.3289)
+      col.rotation.x=-.3057
+      this.steeringWheel=new T.Mesh(data.steer,this.material)
+      this.steeringWheel.name=this.shell.name+' steering wheel'
+      col.add(this.steeringWheel)
+      this.shell.add(col)
+    }
     this.rims=[]
     for(const z of [data.rear,data.front]) for(const s of [-1,1]){
       const r=z>0?data.radius:data.frontRadius
@@ -418,11 +486,12 @@ export class Motor extends T.Group{
       this.rims.push(obj)
       this.add(obj)
     }
+    if(data.detail)(data.id===4?attachVeyron:attachSF90)(this,data,common)
     this.updateCalipers=attachCalipers(this)
     this.updateAero=attachAero(this,sharedLayout)
     this.updateFlex=attachFlex(this)
   }
-  setPaint(tint){this.params.paintRGB.value.copy(paint(tint));this.partnerTint=undefined}
+  setPaint(tint){this.params.paintRGB.value.copy(paint(tint));this.partnerTint=undefined;this.cluster?.syncPaint?.()}
   setDesign(order){
     const [livery,clearcoat,rims]=designFor(order)
     this.params.coachFinish.value.set(livery,clearcoat,rims,this.data.id)
@@ -447,7 +516,7 @@ export class Motor extends T.Group{
     this.pose(rear,t.steer||0,t.pitch||0,t.roll||0,t.heave||0,
       t.brakeLight??t.brake??0,lamps,t.reverseLight,front,t.visualRide??t.ride,shutter?t:null)
   }
-  pose(rollRad,steer,pitch,roll,heave,brake,light,reverse=0,frontRad=rollRad,ride=null,shutter=null){
+  pose(rollRad,steer,pitch,roll,heave,brake,light,reverse=0,frontRad=rollRad,ride=null,shutter=null,angle=0){
     this.updateRolling(ride,shutter)
     const turn=ride?Math.tan(steer):0
     const rack=turn*this.data.offset/(this.data.rear-this.data.front)
@@ -462,6 +531,10 @@ export class Motor extends T.Group{
       // The inner wheel runs on a tighter circle than the outer one.
       if(i>1)wheel.rotation.y=ride?-Math.atan(turn/(1+(i===2?1:-1)*rack)):-steer
       if(hub.arm)moveArm(wheel,pitch,roll,heave,contact)
+    }
+    if(this.steeringWheel){
+      const vis=(steer||0)+angle*.32
+      this.steeringWheel.rotation.z=Math.max(-4.43,Math.min(4.43,-vis*9.0))
     }
     this.updateCalipers?.()
     this.updateFlex?.(ride)

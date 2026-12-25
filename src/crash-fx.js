@@ -630,7 +630,7 @@ export class CrashFX {
     // The deformation worker can finish after ignition. Blend onto the
     // actual buckled skin as it arrives, then follow any secondary dent.
     // Do not move an emitter or change its convection while a shot is held.
-    if(dt>0&&anchorOnSkin(this.player.geometry,anchor,target)){
+    if(dt>0&&this.player.geometry&&anchorOnSkin(this.player.geometry,anchor,target)){
       const step=1-exp(-34*dt)
       f.px+=(target.x-f.px)*step
       f.py+=(target.y-f.py)*step

@@ -987,6 +987,8 @@ export async function loadCockpit(u){
   const grip=makeGrip()
   const rearMap=new T.WebGLRenderTarget(336,96,{depthBuffer:true,minFilter:T.LinearFilter})
   rearMap.texture.name='Wing mirrors and rear glass'
+  u.sf90Mirror={value:rearMap.texture}
+  u.sf90Hands={geometry:models[0].gloves,trim:cockpitShaders.trim,makeHide}
   const rearCam=new T.PerspectiveCamera(33,336/96,.13,146)
   for(const layer of [1,3,5,7])rearCam.layers.enable(layer)
   const units={
@@ -1074,7 +1076,8 @@ export async function loadCockpit(u){
     weather.update(s,car.panelDamage,index)
     root.position.copy(car.shell.position).applyQuaternion(car.quaternion).add(car.position)
     root.quaternion.copy(car.quaternion).multiply(car.shell.quaternion)
-    wheel.rotation.z=clamp(-(s.steer||0)*[9.52,7.37,10.8][index],-4.43,4.43)
+    const steerVis=(s.steer||0)+(s.angle||0)*.32
+    wheel.rotation.z=clamp(-steerVis*[9.52,7.37,10.8][index],-4.43,4.43)
     for(const z of depth)z.visible=!!(api.depthEnabled&&!photo)
     hands.visible=!!(!photo&&api.hands&&models[index].gloves)
     if(hands.visible)grip.pose(index,wheel.rotation.z)
@@ -1104,11 +1107,12 @@ export async function loadCockpit(u){
     cam.updateMatrixWorld()
     u.eyePos.value.copy(cam.position)
   }
-  function reflect(renderer,scene,s,car,force=false){
+  function reflect(renderer,scene,s,car,force=false,fullSize=force){
     const time=u.clock.value
     if(!force&&time>=rearAt&&time-rearAt<.054&&Math.abs(rearD-s.d)<5)return
     const width=renderer.domElement?.width??0
-    const px=force||width>=1920?672:width>=1100?504:336
+    // Keep photo detail independent of driving camera cuts.
+    const px=fullSize||width>=1920?672:width>=1100?504:336
     if(rearMap.width!==px)rearMap.setSize(px,px*2/7)
     rearCam.position.set(0,1.117,2.067).applyQuaternion(car.quaternion).add(car.position)
     rearCam.quaternion.copy(car.quaternion).multiply(spin.setFromEuler(backward))

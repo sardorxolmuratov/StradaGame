@@ -22,7 +22,9 @@ import {surfaceMaterials} from './surface.js'
 import {Landscape} from './landscape.js'
 import {corridor} from './road.js'
 import {RoadBands} from './road-bands.js'
+import {VEYRON_EYE} from './veyron-cockpit.js'
 import {vehicleData,Motor,lineup} from './motor.js'
+import {seatCamera} from './photo-views.js'
 import {ContactTrails} from './contact-trails.js'
 import {Leaves} from './leaves.js'
 import {Rainfall} from './weather.js'
@@ -118,6 +120,10 @@ export class Renderer {
     this.models=new Map()
     this.position=0
     this.lens=new PhotoLens()
+    this.ownCabin={root:{position:new V(),quaternion:new T.Quaternion()},
+      pivot:new V(-.3464,.7182,-.3243),selector:new V(0,.52,-.22),dials:new V(-.3464,.769,-.575)}
+    this.cabinLook=new T.Euler(0,0,0,'YXZ')
+    this.cabinRotation=new T.Quaternion()
   }
   async prepare(index=0,redraw){
     this.handheld=handheld(globalThis.matchMedia?.('(pointer:coarse)').matches,this.canvas.clientWidth,this.canvas.clientHeight)
@@ -232,24 +238,44 @@ export class Renderer {
     // CrashFX still owns and detaches the per-run deformed shell.
     let pair=this.garage.get(id)
     if(!pair){
-      const car=new Motor(this.data[id],this.u,common,tint,this.data[0])
+      const d=this.data[id]
+      const car=new Motor(d,this.u,common,tint,this.data[0])
       car.traverse(o=>o.layers.set(2))
       car.renderOrder=-40
-      // Match the exact shell projection, but run no paint, light or
-      // cabin shader behind the outer skin. The bias accommodates independent
-      // depth rounding in the colour program. Dented cars bypass this pass.
-      const z=new T.Mesh(car.shell.geometry,new T.ShaderMaterial({
-        side:T.DoubleSide,colorWrite:false,uniforms:car.params,
-        polygonOffset:true,polygonOffsetFactor:.23,polygonOffsetUnits:8,
-        vertexShader:car.material.vertexShader,
-        fragmentShader:'void main(){gl_FragColor=vec4(0.);}'
-      }))
-      z.layers.set(9);z.visible=false;z.renderOrder=-35
-      z.name='Shell depth'
-      car.shell.add(z)
-      car.cover=z
+      // Garage selections happen after startup warmup. Prepare the hidden
+      // dashboard before the first switch to the driver's seat.
+      if(this.frame&&car.cabin&&this.r.compileAsync){
+        const target=this.r.getRenderTarget()
+        let ready
+        try{
+          this.r.setRenderTarget(this.mainTarget)
+          ready=this.r.compileAsync(car.cabin,this.camera,this.scene)
+        }finally{this.r.setRenderTarget(target)}
+        await ready
+        car.cabin.traverse(o=>{
+          const texture=o.material?.uniforms?.albedo?.value
+          if(texture)this.r.initTexture(texture)
+        })
+      }
+      if(car.shell?.geometry){
+        // Match the exact shell projection, but run no paint, light or
+        // cabin shader behind the outer skin. The bias accommodates independent
+        // depth rounding in the colour program. Dented cars bypass this pass.
+        const z=new T.Mesh(car.shell.geometry,new T.ShaderMaterial({
+          side:T.DoubleSide,colorWrite:false,uniforms:car.params,
+          polygonOffset:true,polygonOffsetFactor:.23,polygonOffsetUnits:8,
+          vertexShader:car.material.vertexShader,
+          fragmentShader:d.id===3
+            ?'varying vec2 vFinish;varying vec3 vLocal;void main(){if(int(vFinish.x+.5)==1&&vLocal.z>1.15)discard;gl_FragColor=vec4(0.);}'
+            :'void main(){gl_FragColor=vec4(0.);}'
+        }))
+        z.layers.set(9);z.visible=false;z.renderOrder=-35
+        z.name='Shell depth'
+        car.shell.add(z)
+        car.cover=z
+      }
       // The puddle pass only needs a lighter silhouette.
-      const reflector=new Motor(this.trafficData[id],this.u,common,tint)
+      const reflector=new Motor(d.liteData??this.trafficData[id],this.u,common,tint)
       reflector.traverse(o=>o.layers.set(8))
       reflector.renderOrder=-38
       pair={car,reflector}
@@ -269,6 +295,16 @@ export class Renderer {
       this.nature.view=view
       this.nature.density=view.density
       this.u.sight.value=view.sight
+      this.u.surfaceDetail.value=view.detail
+      const maxFilter=this.r?.capabilities.getMaxAnisotropy()||1
+      for(const key of ['chip','weather','signs','bark','schist','slate']){
+        const map=this.u[key]?.value
+        const level=Math.min(maxFilter,['chip','weather','signs'].includes(key)?view.filter:view.filter/2)
+        if(map&&map.anisotropy!==level){
+          map.anisotropy=level
+          map.needsUpdate=true
+        }
+      }
       this.landscape.configure(view)
       this.index=undefined
       this.force=true
@@ -288,8 +324,9 @@ export class Renderer {
   resize(exportPixels=0){
     this.width=Math.max(2,this.canvas.clientWidth);this.height=Math.max(2,this.canvas.clientHeight)
     const ratio=this.width/this.height
+    const nativePixels=this.width*this.height*devicePixelRatio**2
     const factor=exportPixels?Math.min(4096/Math.max(this.width,this.height),Math.sqrt(exportPixels/(this.width*this.height))):
-      screenScale(this.width,this.height,devicePixelRatio,this.scale,renderPixelCap(this.view,this.handheld))
+      screenScale(this.width,this.height,devicePixelRatio,this.scale,renderPixelCap(this.view,this.handheld,nativePixels))
     const w=Math.max(2,Math.round(this.width*factor)),h=Math.max(2,Math.round(this.height*factor))
     this.camera.aspect=ratio
     this.camera.updateProjectionMatrix()
@@ -355,7 +392,7 @@ export class Renderer {
     this.car.position.copy(roadPoint(d,l,-.00117*l*l+.009))
     this.car.rotation.set(Math.atan(grade(d)),-a,Math.atan(bank(d)),'YXZ')
     const brake=s.brakeLight??s.brake??0,light=Math.max(this.u.under.value,s.lamps||0,this.u.dusk.value*.62,this.u.rainCloud.value*.895)
-    this.car.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null)
+    this.car.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null,s.angle||0)
     setCoat(this.car.params,s)
     this.car.updateAero?.(s)
     this.car.updateMatrixWorld()
@@ -364,7 +401,7 @@ export class Renderer {
     buddy.quaternion.copy(this.car.quaternion)
     buddy.params.paintRGB.value.copy(this.car.params.paintRGB.value)
     buddy.params.coachFinish.value.copy(this.car.params.coachFinish.value)
-    buddy.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null)
+    buddy.pose(s.rearWheel??s.wheel??0,s.steer||0,s.pitch||0,s.roll||0,s.heave||0,brake,light,s.reverseLight,s.frontWheel,s.ride,shutter?s:null,s.angle||0)
     buddy.updateMatrixWorld()
     const u=this.u
     u.playerPos.value.copy(this.car.position);u.playerDir.value.set(Math.sin(a),0,-Math.cos(a))
@@ -475,11 +512,42 @@ export class Renderer {
       cam.fov=v.fov+(relAspect-1)*(look?8:14)+speed*6
       cam.rotation.set(Math.atan(g)-v.tilt+(s.pitch||0)*.32,-da,(s.camRoll||0)+bank(d)*.48,'YXZ')
     }
-    cam.updateProjectionMatrix();cam.updateMatrixWorld()
-    this.u.eyePos.value.copy(cam.position)
-    this.car.visible=!driving&&(!!orbit||glance||this.camIndex<3)
-    this.cockpit.root.visible=driving
-    if(driving)this.cockpit.update(s,cam,this.car,seated,glance?this.look.angle:0)
+    if(this.car?.params?.insideCabin)this.car.params.insideCabin.value=this.car.data?.ownCabin&&driving?1:0
+    if(this.car?.data?.ownCabin&&driving){
+      this.car.visible=true
+      this.cockpit.root.visible=false
+      const pose=this.ownCabin.root
+      pose.position.copy(this.car.shell.position).applyQuaternion(this.car.quaternion).add(this.car.position)
+      pose.quaternion.copy(this.car.quaternion).multiply(this.car.shell.quaternion)
+      if(seated){
+        seatCamera(cam,pose,seated)
+      }else{
+        const bend=heading(d+12)-a
+        const turn=clamp((s.camYaw??s.yaw??0)-(s.yaw||0),-.22,.22)
+        const lateral=clamp(s.ay||0,-14,14),accel=clamp(s.ax||0,-14,14)
+        const pitch=s.pitch||0,roll=s.roll||0,shake=clamp(s.shake||0,-.045,.045)
+        const glanceAngle=glance?this.look.angle:0
+        cam.fov=68+(relAspect-1)*8+speed*4
+        const eyeX=this.car.data.id===4?VEYRON_EYE.x:-.346
+        const eyeY=this.car.data.id===4?VEYRON_EYE.y:.949
+        const eyeZ=this.car.data.id===4?VEYRON_EYE.z:.126
+        cam.position.set(eyeX-lateral*.00054,eyeY-(s.heave||0)*.24+shake*.45,eyeZ+accel*.00094).applyQuaternion(pose.quaternion).add(pose.position)
+        const lookEuler=this.cabinLook.set(-.116-pitch*.59-.04*Math.abs(glanceAngle),-turn*.33-clamp(.19*bend,-.046,.046)-glanceAngle*.789,-.58*roll,'YXZ')
+        cam.quaternion.copy(pose.quaternion).multiply(this.cabinRotation.setFromEuler(lookEuler))
+        cam.updateProjectionMatrix();cam.updateMatrixWorld()
+      }
+      this.u.eyePos.value.copy(cam.position)
+    }else{
+      cam.updateProjectionMatrix();cam.updateMatrixWorld()
+      this.u.eyePos.value.copy(cam.position)
+      this.car.visible=!driving&&(!!orbit||glance||this.camIndex<3)
+      this.cockpit.root.visible=driving
+      if(driving)this.cockpit.update(s,cam,this.car,seated,glance?this.look.angle:0)
+    }
+    if(this.car.cabin){
+      this.car.cabin.visible=driving
+      if(driving)this.car.cluster.update(s,this.cockpit.imperial,!!seated,!!this.cockpit.hands,this.camera.position,this.ownCabin.root)
+    }
   }
   shadow(plan){
     const u=this.u,c=this.shadowCamera
@@ -549,7 +617,7 @@ export class Renderer {
     this.visible(d,this.look.enabled||this.incident?267:this.cockpit.root.visible?155:79,267)
     this.nature.selectPass(1)
     const target=this.mirrorTex
-    const rows=this.adaptive&&this.reflectionCrop!==false&&!this.look.enabled&&!this.incident?
+    const rows=this.reflectionCrop!==false&&!this.look.enabled&&!this.incident?
       reflectionBand(this.chunks,u.mirrorVP.value,target.height):target.height
     target.scissor.set(0,0,target.width,rows)
     target.scissorTest=rows!==target.height
@@ -589,7 +657,7 @@ export class Renderer {
     this.updateCar(s,shutter)
     this.cockpit.depthEnabled=this.cabinDepth!==false&&this.adaptive&&!still&&!orbit
     this.positionCamera(s,orbit)
-    this.lens.set(this.camera,this.car,orbit,this.cockpit)
+    this.lens.set(this.camera,this.car,orbit,this.car.data.ownCabin?this.ownCabin:this.cockpit)
     this.updateTraffic(s,orbit,shutter)
     this.rival.update(s,orbit,this.look.rear)
     this.precipitation.update(s,this.camera,this.mainTarget.height)
@@ -603,7 +671,8 @@ export class Renderer {
     this.crinale.update(d,this.view,around)
     this.bridges.update(d,this.view,around)
     this.tunnels.update(d,this.view,around)
-    this.nature.populate(d,this.force,around,this.cockpit.root.visible,this.camera)
+    const inCar=this.cockpit.root.visible||!!this.car.cabin?.visible
+    this.nature.populate(d,this.force,around,inCar,this.camera)
     this.soil.update(this.landscape,d)
     this.ivy.update(this.nature,d,around)
     this.sprigs.update(this.nature,around,this.force)
@@ -617,7 +686,9 @@ export class Renderer {
     // Always refresh on cuts and every time the viewpoint changes abruptly.
     const reframe=this.force||this.prevView!==this.camIndex||!!orbit!==this.hadOrbit||
       this.look.cut||this.incident!==this.wasIncident||this.camIndex>=2&&this.look.enabled!==this.wasLooking
-    const skip=this.scale<.932&&!reframe&&!orbit&&time>0
+    // Stagger the two off-screen renders even at fixed resolution. The
+    // travel and yaw limits still request an immediate refresh on bends.
+    const skip=!still&&!reframe&&!orbit&&time>0&&this.interleave!==false
     const moving=this.adaptive&&skip&&this.scale<.842&&this.interleave!==false
     const schedule=reflectionSchedule(this.frame,skip,moving,!!request,
       Math.abs(this.mirrorMark-d),Math.abs(s.yaw-this.mirrorYaw),Math.abs(this.probeMark-d),
@@ -635,10 +706,12 @@ export class Renderer {
     this.hadOrbit=!!orbit
     this.wasLooking=this.look.enabled
     this.wasIncident=this.incident
-    if(this.cockpit.root.visible){
+    if(inCar){
       this.visible(d,165,102)
       this.nature.selectPass(1)
-      this.cockpit.reflect(this.r,this.scene,s,this.car,reframe)
+      this.cockpit.reflect(this.r,this.scene,s,this.car,reframe,!!orbit)
+    }
+    if(this.cockpit.root.visible){
       // Auto's zero is a request for the adaptive atlas, not unlit trim.
       const sunWidth=this.view.shadow||this.shadowTex?.width||0
       this.cockpit.sunMap.update(this.r,moving?Math.min(2048,sunWidth):sunWidth,!!orbit,reframe,moving)
@@ -655,7 +728,7 @@ export class Renderer {
       cover.geometry=this.car.shell.geometry
       cover.visible=!!(this.bodyDepth!==false&&restore)
     }
-    const combined=this.mergeStrips!==false&&this.adaptive&&!around&&!still
+    const combined=this.mergeStrips!==false&&!around&&!still
     if(combined)this.bands.begin(this.camera)
     try{
       this.r.render(this.scene,this.camera)

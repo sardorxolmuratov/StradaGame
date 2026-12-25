@@ -147,9 +147,9 @@ export class RainSynth{
     let level=start,cab=x[14],speed=x[3],front=x[34],proximity=x[19]
     // A quieter touring cabin, a lighter track shell and the Strale's
     // less insulated panels and lower-pitched mechanical linkage.
-    const shell=car===2?.971:car===1?.904:.831
-    const glass=car===2?.638:car===1?.69:.728
-    const gear=car===2?.867:car===1?1.042:1
+    const shell=car===4?.81:car===2?.971:car===1?.904:.831
+    const glass=car===4?.60:car===2?.638:car===1?.69:.728
+    const gear=car===4?.96:car===2?.867:car===1?1.042:1
     const brush=car===2?1.13:1
     const fade=(end-start)/n
     let at=this.cursor

@@ -37,7 +37,10 @@ export class PhotoLens{
       // Measure the actual column in the sprung chassis, including roll.
       // Focus on its optical depth, not the slant range from a side seat.
       const point=axis.copy(cockpit.pivot)
-      if(orbit.focus===2)point.z-=.352
+      if(orbit.focus===2){
+        if(cockpit.dials)point.copy(cockpit.dials)
+        else point.z-=.352
+      }
       if(orbit.focus===3)point.copy(cockpit.selector)
       point.applyQuaternion(cockpit.root.quaternion).add(cockpit.root.position)
       this.focus=orbit.focus===1?52:Math.max(.236,point.sub(cam.position).dot(toward)*-1)

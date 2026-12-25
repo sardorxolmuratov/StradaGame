@@ -2,16 +2,23 @@
 // Avoid drawing any conclusions from the first throttle, a camera cut or
 // a slow upload. No readPixels, sync wait or renderer-identification list.
 import {resolutionDelta} from './pacing.js'
+import {renderPixelCap} from './fidelity.js'
 
 const {min,max,sqrt,round}=Math
 const limit=(v,a,b)=>min(b,max(a,v))
 export function resolutionPlan(profile,width,height,dpr,rate=60){
-  const area=min(max(4,width*height*dpr*dpr),profile.pixels)
-  const maxScale=profile.scale||1
-  // Keep the dynamic range on small windows and 2x displays. A 4K monitor
-  // need not start a drive by shading four times the pixels of a HD screen.
-  const floor=min(maxScale,limit(sqrt(530000/area),.31,.69))
-  const initial=min(maxScale,limit(sqrt((60/(rate||60))*(profile.density>1.3?905000:1170000)/area),floor,1.02))
+  const native=max(4,width*height*dpr*dpr)
+  const cap=renderPixelCap(profile,false,native)
+  const area=min(native,cap)
+  // Stop increasing the adaptive scale when it would only reset the
+  // temporal history without adding pixels on a capped display.
+  const maxScale=min(profile.scale||1,sqrt(cap/area))
+  // Only Auto can trade the entire resolution range for frame rate.
+  // Ultra with explicit adaptation may give up supersampling, never
+  // native pixels (within its hardware budget).
+  const minimum=profile.minScale??.31
+  const floor=min(maxScale,max(minimum,limit(sqrt(530000/area),.31,.69)))
+  const initial=min(maxScale,max(floor,min(1.02,sqrt(60/(rate||60)*1170000/area))))
   return {floor,initial,maxScale}
 }
 

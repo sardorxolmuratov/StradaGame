@@ -32,6 +32,13 @@ function settings(){
     muted:false,track:0,rival:0,sfx:.8,music:.38,fps:false,best:0,paints:lineup.map(c=>c.tint),designs:lineup.map(()=>designFor())
   }
   if(staging)return p
+  const desktop=matchMedia('(pointer:fine)').matches
+  if(desktop){
+    p.quality=profiles.length-1
+    p.dynamic=false
+    p.car=3
+  }
+  p.fixedPresets=true
   let data
   try{data=JSON.parse(localStorage.getItem(saveKey))}catch{}
   if(!data)return p
@@ -45,6 +52,13 @@ function settings(){
     }
   }
   p.paints=p.paints.map((col,i)=>normalizedPaint(colours,col,data.paints?.[i]))
+  // Earlier saves enabled adaptive resolution implicitly on every preset.
+  // Initialise the desktop once, then respect all subsequent choices.
+  if(desktop&&!data.fixedPresets){
+    p.quality=profiles.length-1
+    p.dynamic=false
+    p.fixedPresets=true
+  }
   p.designs=lineup.map((_,i)=>designFor(data.designs?.[i]))
   return p
 }
@@ -119,7 +133,10 @@ export class Strada {
     if(!staging)requestAnimationFrame(this.frame)
     const checkpoint=()=>this.state.pair?this.duo.checkpoint():this.journey.checkpoint(this.state,true)
     addEventListener('pagehide',checkpoint)
-    addEventListener('resize',()=>{this.plan=null;this.quality();game.resize();this.invalidate()})
+    addEventListener('resize',()=>{
+      this.plan=null;this.quality();game.resize();this.invalidate()
+      if(this.menu.page==='settings')this.menu.highlight(this.menu.index,false,false)
+    })
     document.addEventListener('fullscreenchange',()=>{
       if(this.menu.page==='settings')this.menu.build()
     })
@@ -435,7 +452,7 @@ export class Strada {
       this.audio.update(s)
       if(!this.hud.root.hidden){
         if(s.pair&&now>=this.hud.nextMap)this.hud.peer(this.duo.status())
-        this.hud.update(s,now,this.fps)
+        this.hud.update(s,now,this.fps,g.mainTarget)
       }
     }else{
       if(!this.menu.page&&this.dirty){

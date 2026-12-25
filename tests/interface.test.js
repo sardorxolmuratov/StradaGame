@@ -188,6 +188,7 @@ test('Settings apply and persist every draw distance and return to automatic res
     assert.equal(g.sunCache.resolution,view.shadow)
     assert.equal(g.cubeTarget.width,view.probe)
     assert.equal(g.u.sight.value,view.sight)
+    assert.equal(g.u.surfaceDetail.value,view.detail)
     assert.equal(new Strada().prefs.quality,profiles.indexOf(view))
   }
 })
@@ -201,11 +202,20 @@ test('Adaptive Ultra keeps the long view in motion and returns to a full sample 
   assert.equal(g.view,ultra)
   assert.equal(g.scale,ultra.scale)
   assert.equal(g.adaptive,false)
+  assert.equal(a.prefs.dynamic,false)
+  m.close()
+  key('KeyW')
+  a.frame(800);a.frame(829)
+  assert.equal(g.scale,ultra.scale)
+  assert.equal(g.adaptive,false)
+  a.action('pause')
+  await m.act('settings')
+  await m.act('set-dynamic')
   m.close()
   key('KeyW')
   a.frame(900);a.frame(929)
   assert.equal(g.adaptive,true)
-  assert(g.scale<1&&g.scale>=a.plan.floor)
+  assert(g.scale>=1&&g.scale<ultra.scale&&g.scale>=a.plan.floor)
   assert.equal(g.landscape.ahead,ultra.ahead)
   assert.equal(g.nature.view.crown,ultra.crown)
   key('KeyP')
@@ -389,11 +399,11 @@ test('The paddle setting handles both keyboard and controller and keeps rear vie
   }
 })
 
-test('The three garage orders persist independently, with both directions and per-car restoration',async()=>{
+test('Garage orders persist independently, with both directions and per-car restoration',async()=>{
   const a=app(),m=a.menu
   m.show('pause')
   await m.act('garage')
-  for(const id of [1,0,2]){
+  for(const id of [1,0,2,3]){
     await m.act('car-'+id)
     assert.equal(a.game.car.tint,lineup[id].tint)
     await m.act('workshop')
@@ -404,29 +414,30 @@ test('The three garage orders persist independently, with both directions and pe
     key('ArrowRight')
     assert.equal(a.game.car.tint,(lineup[id].tint+1)%colours.length)
     key('ArrowDown')
-    for(let i=0;i<=id;i++)key('ArrowRight')
+    const stripe=id%3+1
+    for(let i=0;i<stripe;i++)key('ArrowRight')
     key('ArrowDown');key('ArrowLeft')
     key('ArrowDown');key('ArrowRight')
-    assert.deepEqual(a.game.car.order,[id+1,2,1])
+    assert.deepEqual(a.game.car.order,[stripe,2,1])
     key('Escape')
     assert.equal(m.page,'garage')
     assert.equal(m.index,id)
     uniqueIds()
   }
   const b=new Strada()
-  assert.deepEqual(b.prefs.designs,[[1,2,1],[2,2,1],[3,2,1]])
+  assert.deepEqual(b.prefs.designs,[[1,2,1],[2,2,1],[3,2,1],[1,2,1],[0,0,0]])
   await m.act('car-1')
   await m.act('workshop')
   await m.act('factory')
   assert.deepEqual(a.game.car.order,[0,0,0])
   assert.equal(a.game.car.tint,lineup[1].tint)
-  assert.deepEqual(new Strada().prefs.designs,[[1,2,1],[0,0,0],[3,2,1]])
+  assert.deepEqual(new Strada().prefs.designs,[[1,2,1],[0,0,0],[3,2,1],[1,2,1],[0,0,0]])
 })
 test('Paint, trim and wheel preferences reject malformed storage fields',()=>{
   saved.set('strada-passo-sera-1',JSON.stringify({paints:['map',null,7],designs:[[2,1,-1],{},['2',100,2]]}))
   const p=new Strada().prefs
-  assert.deepEqual(p.paints,[lineup[0].tint,lineup[1].tint,7])
-  assert.deepEqual(p.designs,[[2,1,0],[0,0,0],[0,0,2]])
+  assert.deepEqual(p.paints,[lineup[0].tint,lineup[1].tint,7,lineup[3].tint,lineup[4].tint])
+  assert.deepEqual(p.designs,[[2,1,0],[0,0,0],[0,0,2],[0,0,0],[0,0,0]])
 })
 
 test('The photo camera keeps its aperture and subject while cycling views',()=>{

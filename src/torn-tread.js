@@ -9,7 +9,7 @@ const belts=new Map()
 const {cos,sin,PI}=Math
 function tornTread(data,lip){
   if(belts.has(data.id))return belts.get(data.id)
-  const width=[.147,.149,.130][data.id]
+  const width=[.147,.149,.130,.143][data.id]
   const radius=data.radius
   const p=[],m=[],tri=[]
   const rnd=random(87017+97*data.id)
